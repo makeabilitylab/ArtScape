@@ -1,6 +1,6 @@
 /**
  * Accessibility module - ARIA announcements, keyboard navigation, focus management.
- * Must be loaded before all other app modules.
+ * Loaded after logger.js and before the other app modules.
  */
 window.UrbanArt = window.UrbanArt || {};
 
@@ -43,7 +43,7 @@ window.UrbanArt = window.UrbanArt || {};
 
   /**
    * WAI-ARIA Listbox keyboard navigation.
-   * ArrowUp/Down, Home/End, Enter/Space, single-char type-ahead.
+   * ArrowUp/Down, Home/End, Enter/Space.
    */
   function handleListKeyboard(event, listElement, selectCallback) {
     var items = listElement.querySelectorAll('[role="option"]');
@@ -91,19 +91,6 @@ window.UrbanArt = window.UrbanArt || {};
         return;
 
       default:
-        // Type-ahead: match items by first letter
-        if (event.key.length === 1 && !event.ctrlKey && !event.metaKey) {
-          var char = event.key.toLowerCase();
-          var startIndex = currentIndex + 1;
-          for (var j = 0; j < items.length; j++) {
-            var idx = (startIndex + j) % items.length;
-            var name = items[idx].querySelector('.list-item-name');
-            if (name && name.textContent.charAt(0).toLowerCase() === char) {
-              newIndex = idx;
-              break;
-            }
-          }
-        }
         return;
     }
 

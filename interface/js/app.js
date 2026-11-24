@@ -1,7 +1,7 @@
 /**
  * Main application module - orchestrates state, data loading, list rendering,
  * artwork selection, detail panel, and inter-module events.
- * Depends on: accessibility.js, map.js, filters.js
+ * Depends on: logger.js, accessibility.js, map.js, filters.js, tour.js
  */
 window.UrbanArt = window.UrbanArt || {};
 
@@ -24,6 +24,7 @@ window.UrbanArt = window.UrbanArt || {};
   var showReachability = true;
 
   var PAGE_SIZE = 24;
+  var MOBILE_QUERY = '(max-width: 768px)'; // matches the mobile breakpoint in styles.css
 
   var state = {
     artworks: [],
@@ -31,11 +32,12 @@ window.UrbanArt = window.UrbanArt || {};
     allFilteredArtworks: [], // category+search matches ignoring viewport (used for count denominator)
     selectedArtworkId: null,
     activePanel: 'search',
-    neighborhoods: {},  // { name: { center: {lat,lng}, artworkIds: [] } }
+    neighborhoods: {},  // { name: { center: {lat,lng}, artworkCount } }
     sortField: 'confidence',
     sortDir: 'desc',
     listArtworks: [],   // current sorted list being paginated
-    listPage: 0         // number of pages rendered so far
+    listPage: 0,        // number of pages rendered so far
+    loadFailed: false   // true if artworks.json could not be loaded
   };
 
   var elements = {};
@@ -43,7 +45,7 @@ window.UrbanArt = window.UrbanArt || {};
   var preDetailView = null; // saved map center/zoom before opening detail
   var userMovedMapDuringDetail = false; // true if user panned/zoomed while detail open
   var ignoreNextMoveEnd = false; // suppress the flyTo-triggered move
-  var _artworkMap = {}; // { artworkId: artwork } — O(1) lookup, rebuilt after load
+  var _artworkMap = {}; // { artworkId: artwork } — O(1) lookup, built after load
   var cardImageObserver = null;
 
   function showToast(message, duration) {
@@ -88,10 +90,10 @@ window.UrbanArt = window.UrbanArt || {};
   var _cardCache = {}; // { artworkId: <li> } — reuse DOM nodes to prevent image flicker
 
   function cropUrl(artwork) {
-    return 'crops/' + artwork.panoramaId + '_' + artwork.detectionId + '.jpg';
+    return UA.cropsBase() + artwork.panoramaId + '_' + artwork.detectionId + '.jpg';
   }
 
-  /** Bind click + Enter/Space keyboard activation on an element. */
+  // × icon for the remove button on profile cards
   var REMOVE_SVG = '<svg aria-hidden="true" viewBox="0 0 16 16" width="10" height="10" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg>';
 
   function createRemoveBtn(ariaLabel, onClick) {
@@ -122,6 +124,14 @@ window.UrbanArt = window.UrbanArt || {};
       .then(function () {
         // Data ready — hide loading indicator, populate map and sidebar
         UA.setVisible(elements.artworkLoading, false);
+        if (state.loadFailed) {
+          // Show the failure in the list area; screen readers were already alerted
+          var loadError = document.createElement('p');
+          loadError.className = 'tour-error';
+          loadError.textContent = 'Could not load the artwork data. Please refresh the page to try again.';
+          elements.artworkList.parentNode.insertBefore(loadError, elements.artworkList);
+          return;
+        }
         UA.Map.addArtworks(state.artworks);
         // Apply saved start mode (clustered vs unclustered)
         var savedClustered = localStorage.getItem(STORAGE.startClustered) === 'true';
@@ -141,13 +151,9 @@ window.UrbanArt = window.UrbanArt || {};
         UA.Accessibility.announce(
           'Application loaded. ' + state.artworks.length + ' artworks available.'
         );
-        // Reverse geocode neighborhoods in background (non-blocking).
-        // Race against a 30-second timeout so the app is fully usable even
-        // if the Mapbox geocoding API is slow or unreachable.
-        var neighborhoodTimeout = new Promise(function (_, reject) {
-          setTimeout(function () { reject(new Error('neighborhood_timeout')); }, 30000);
-        });
-        Promise.race([resolveNeighborhoods(), neighborhoodTimeout])
+        // Reverse geocode neighborhoods in the background; the neighborhood UI
+        // fills in whenever it finishes.
+        resolveNeighborhoods()
           .then(function () {
             UA.Tour.onNeighborhoodsReady(state.neighborhoods);
             UA.Filters.populateNeighborhoods(state.neighborhoods);
@@ -171,7 +177,7 @@ window.UrbanArt = window.UrbanArt || {};
           })
           .catch(function (err) {
             console.warn('Neighborhoods unavailable (' + err.message + ') — continuing without them.');
-            // Ensure artworks still appear even without neighborhood data
+            // Geocoding failed: continue with whatever neighborhood data exists
             UA.Tour.onNeighborhoodsReady(state.neighborhoods || {});
             UA.Filters.populateNeighborhoods(state.neighborhoods || {});
           });
@@ -372,7 +378,7 @@ window.UrbanArt = window.UrbanArt || {};
           fovVertical: entry.fov_vertical,
           distanceFromCamera: entry.distance_from_camera || 0,
           timestamp: timestamp,
-          name: v.title,
+          name: v.title || ('Untitled ' + category),
           interestingness: v.interestingness || 1,
           size: size,
           estSize: estSize,
@@ -404,6 +410,7 @@ window.UrbanArt = window.UrbanArt || {};
         );
         state.artworks = [];
         state.filteredArtworks = [];
+        state.loadFailed = true;
       });
   }
 
@@ -438,17 +445,27 @@ window.UrbanArt = window.UrbanArt || {};
   function renderArtworkList(artworks) {
     cardImageObserver.disconnect();
     state.listArtworks = sortArtworks(artworks);
+
+    // Keep the selected artwork's card first so it stays visible when the list changes
+    var selected = state.selectedArtworkId ? findArtwork(state.selectedArtworkId) : null;
+    if (selected) {
+      var selectedIndex = state.listArtworks.indexOf(selected);
+      if (selectedIndex > 0) state.listArtworks.splice(selectedIndex, 1);
+      if (selectedIndex !== 0) state.listArtworks.unshift(selected);
+    }
+
     state.listPage = 0;
     elements.artworkList.innerHTML = '';
     appendNextPage();
 
-    // Re-apply selected state after re-render without reordering
+    // Re-apply selected state after re-render and show the pinned card
     if (state.selectedArtworkId) {
       var selectedItem = document.getElementById('artwork-item-' + state.selectedArtworkId);
       if (selectedItem) {
         selectedItem.setAttribute('aria-selected', 'true');
         selectedItem.setAttribute('is-selected', 'true');
         elements.artworkList.setAttribute('aria-activedescendant', selectedItem.id);
+        elements.artworkList.scrollTop = 0;
       }
     } else {
       elements.artworkList.removeAttribute('aria-activedescendant');
@@ -535,7 +552,7 @@ window.UrbanArt = window.UrbanArt || {};
     headerImg.dataset.src = cropUrl(artwork);
     headerImg.alt = artwork.altText || artwork.name || '';
     headerImg.setAttribute('aria-hidden', 'true');
-    headerImg.onerror = function () { console.warn('Street View failed for', artwork.id, headerImg.src); headerImg.remove(); };
+    headerImg.onerror = function () { console.warn('Image failed to load for', artwork.id, headerImg.src); headerImg.remove(); };
     header.appendChild(headerImg);
 
     // Category badge overlay
@@ -553,7 +570,7 @@ window.UrbanArt = window.UrbanArt || {};
     body.setAttribute('aria-hidden', 'true');
 
     var name = document.createElement('div');
-    name.className = 'card-title list-item-name';
+    name.className = 'card-title';
     name.textContent = artwork.name;
 
     var meta = document.createElement('div');
@@ -611,13 +628,6 @@ window.UrbanArt = window.UrbanArt || {};
     return li;
   }
 
-  function flyToArtwork(artworkId) {
-    var artwork = findArtwork(artworkId);
-    if (!artwork) return;
-    UA.Map.setActiveMarker(artwork.id);
-    UA.Map.flyTo(artwork.coordinates);
-  }
-
   var _selectedFromList = false;
   var _scrollToTopOnNextRender = false;
 
@@ -628,6 +638,8 @@ window.UrbanArt = window.UrbanArt || {};
 
     var artwork = findArtwork(artworkId);
     if (!artwork) return;
+
+    UA.Map.hideHoverPopup(); // the detail panel replaces the hover preview
 
     UA.Logger.log('artwork_select', {
       artworkId: artworkId,
@@ -651,20 +663,23 @@ window.UrbanArt = window.UrbanArt || {};
 
     state.selectedArtworkId = artworkId;
 
-    // Ensure the card is in the DOM — render pages until it appears, without reordering.
+    // Ensure the card is in the DOM.
     var listItem = document.getElementById('artwork-item-' + artworkId);
     if (!listItem) {
-      // Card is beyond currently rendered pages — render more until we find it
-      var maxPages = Math.ceil(state.listArtworks.length / PAGE_SIZE);
-      while (!listItem && state.listPage < maxPages) {
-        appendNextPage();
+      // Render ahead only if the card is within the next few pages; rendering
+      // thousands of cards to reach it would freeze the page.
+      var MAX_PAGES_AHEAD = 3;
+      var listIndex = state.listArtworks.indexOf(artwork);
+      if (listIndex >= 0 && listIndex < (state.listPage + MAX_PAGES_AHEAD) * PAGE_SIZE) {
+        while (state.listPage * PAGE_SIZE <= listIndex) appendNextPage();
         listItem = document.getElementById('artwork-item-' + artworkId);
       }
     }
     if (!listItem) {
-      // Artwork not in the current list at all — create it at the end
+      // Too far down, or not in the current list: show its card at the top instead
       listItem = createArtworkListItem(artwork);
-      elements.artworkList.appendChild(listItem);
+      cardImageObserver.observe(listItem);
+      elements.artworkList.insertBefore(listItem, elements.artworkList.firstChild);
     }
     listItem.setAttribute('aria-selected', 'true');
     listItem.setAttribute('is-selected', 'true');
@@ -701,7 +716,16 @@ window.UrbanArt = window.UrbanArt || {};
       var style = getComputedStyle(document.documentElement);
       var panelWidth = parseInt(style.getPropertyValue('--detail-panel-width'), 10) || 480;
       var panelRight = parseInt(getComputedStyle(elements.detailPanel).right, 10) || 100;
-      UA.Map.flyTo(_artwork.coordinates, { top: 0, bottom: 0, left: 0, right: panelWidth + panelRight });
+      var padding = { top: 0, bottom: 0, left: 0, right: panelWidth + panelRight };
+      if (window.matchMedia(MOBILE_QUERY).matches) {
+        // On phones the panel is a bottom sheet: keep the marker above it
+        var sheetHeight = Math.min(
+          elements.detailPanel.offsetHeight,
+          Math.round(elements.mapContainer.clientHeight * 0.7)
+        );
+        padding = { top: 0, bottom: sheetHeight, left: 0, right: 0 };
+      }
+      UA.Map.flyTo(_artwork.coordinates, padding);
     }, 50);
 
   }
@@ -711,6 +735,7 @@ window.UrbanArt = window.UrbanArt || {};
   var _preDetailFocus = null; // element that had focus before detail opened
   var detailFocusTrapCleanup = null;
   var _openedFromTour = false; // whether the detail panel was opened from a tour stop
+  var _detailArtworkId = null; // artwork the detail panel last showed
 
   function updateDetailConfidence(artwork) {
     if (!artwork) {
@@ -721,8 +746,11 @@ window.UrbanArt = window.UrbanArt || {};
     if (artwork.interestingness) {
       parts.push('Interestingness: ' + artwork.interestingness);
     }
-    if (showReachability && artwork.reachability) {
-      parts.push(artwork.reachability === 'reachable' ? 'Reachable' : 'Not reachable');
+    // Other values (e.g. "uncertain") are left out rather than shown as unreachable
+    if (showReachability && artwork.reachability === 'reachable') {
+      parts.push('Reachable');
+    } else if (showReachability && artwork.reachability === 'not_reachable') {
+      parts.push('Not reachable');
     }
     elements.detailConfidence.textContent = parts.join(' · ');
     var srEl = document.getElementById('detail-confidence-sr');
@@ -790,14 +818,19 @@ window.UrbanArt = window.UrbanArt || {};
     updateLikeButton(artwork.id);
     renderFeedbackThread(artwork.id);
 
+    // A comment typed for another artwork must not carry over to this one
+    if (_detailArtworkId !== artwork.id) {
+      elements.feedbackComment.value = '';
+      UA.setVisible(elements.feedbackThanks, false);
+    }
+    _detailArtworkId = artwork.id;
+
     // Reset any drag-repositioning so the panel reopens in its default position
     elements.detailPanel.style.removeProperty('--drag-x');
     elements.detailPanel.style.removeProperty('--drag-y');
 
     UA.setVisible(elements.detailPanel, true);
     elements.detailPanel.classList.add('is-open');
-
-    UA.Map.setSuppressAnnouncements(true);
 
     if (_openedFromTour) {
       var tourTitle = document.getElementById('tour-panel-title');
@@ -810,12 +843,18 @@ window.UrbanArt = window.UrbanArt || {};
     // setTimeout gives the browser time to paint after removing the hidden
     // attribute, ensuring .focus() works reliably with screen readers.
     setTimeout(function () {
+      // Skip if the panel was closed, or another artwork opened, in the meantime
+      if (state.selectedArtworkId !== artwork.id) return;
       elements.detailTitle.focus();
+      if (detailFocusTrapCleanup) detailFocusTrapCleanup();
       detailFocusTrapCleanup = UA.Accessibility.trapFocus(elements.detailPanel);
     }, 50);
   }
 
   function closeDetailPanel() {
+    // Several callers don't check first: do nothing unless the panel is open
+    if (!elements.detailPanel.classList.contains('is-open')) return;
+
     if (detailFocusTrapCleanup) {
       detailFocusTrapCleanup();
       detailFocusTrapCleanup = null;
@@ -841,15 +880,16 @@ window.UrbanArt = window.UrbanArt || {};
     preDetailView = null;
     elements.detailPanel.classList.remove('is-open');
 
-    UA.Map.setSuppressAnnouncements(false);
-
     var transitionDuration = 200;
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
       transitionDuration = 0;
     }
 
     setTimeout(function () {
-      UA.setVisible(elements.detailPanel, false);
+      // Skip if another artwork was opened during the closing transition
+      if (!elements.detailPanel.classList.contains('is-open')) {
+        UA.setVisible(elements.detailPanel, false);
+      }
     }, transitionDuration);
 
     if (state.selectedArtworkId) {
@@ -890,7 +930,7 @@ window.UrbanArt = window.UrbanArt || {};
    * Called by filters module with two sets:
    *   allFiltered   = category + search matches (controls map markers)
    *   inViewFiltered = category + search + viewport matches (controls sidebar list)
-   *   source        = what triggered the filter: 'viewport' or 'filter'
+   *   source        = what triggered it: 'viewport', 'filter', 'neighborhood' or 'neighborhood-clear'
    */
   function onFilterChange(allFiltered, inViewFiltered, source) {
     state.filteredArtworks = inViewFiltered;
@@ -906,26 +946,9 @@ window.UrbanArt = window.UrbanArt || {};
       showAllBtn.disabled = allInView;
     }
 
-    // Skip re-rendering the card list during viewport-only changes while the
-    // detail panel is open — the flyTo animation would reset scroll position
-    // and destroy the user's selected-card context.
-    var detailOpen = elements.detailPanel && elements.detailPanel.classList.contains('is-open');
-    if (source === 'viewport' && detailOpen) return;
-
-    // When a filter/search is active, show ALL matching artworks regardless
-    // of viewport so the card list stays stable while panning.
-    // When no filter is active, show only what's in view.
-    var filtered = UA.Filters.isFiltered();
-    var listToRender = filtered ? allFiltered : inViewFiltered;
-
-    if (state.selectedArtworkId) {
-      var selectedInList = listToRender.some(function (a) { return a.id === state.selectedArtworkId; });
-      if (!selectedInList) {
-        var selectedArtwork = findArtwork(state.selectedArtworkId);
-        if (selectedArtwork) listToRender = [selectedArtwork].concat(listToRender);
-      }
-    }
-    renderArtworkList(listToRender);
+    // The list always shows the matches currently in view, with or without
+    // filters. renderArtworkList keeps the selected artwork's card first.
+    renderArtworkList(inViewFiltered);
 
     // Only update map markers when category/search changes, not on pan/zoom.
     // Markers outside the viewport are naturally off-screen; removing and
@@ -956,7 +979,11 @@ window.UrbanArt = window.UrbanArt || {};
       return;
     }
     UA.Logger.log('panel_switch', { from: state.activePanel, to: panelName });
+    var previousPanel = state.activePanel;
     state.activePanel = panelName;
+
+    // Leaving the tour panel: stop any "pick on map" in progress
+    if (previousPanel === 'tour') UA.Tour.onPanelHide();
 
     // Close detail panel if open
     if (elements.detailPanel && elements.detailPanel.classList.contains('is-open')) {
@@ -990,6 +1017,10 @@ window.UrbanArt = window.UrbanArt || {};
     var spotlightBtn = document.getElementById('spotlight-btn');
     var spotlightRefresh = document.getElementById('spotlight-refresh');
     if (panelName === 'tour') {
+      // Turn spotlight off first: a disabled button ignores click()
+      if (spotlightBtn && spotlightBtn.getAttribute('aria-pressed') === 'true') {
+        spotlightBtn.click();
+      }
       if (spotlightBtn) spotlightBtn.disabled = true;
       if (spotlightRefresh) spotlightRefresh.disabled = true;
     } else {
@@ -1003,12 +1034,7 @@ window.UrbanArt = window.UrbanArt || {};
     // Show/hide tour visualization based on active panel
     UA.Map.setTourLayersVisible(panelName === 'tour');
 
-    // Turn off spotlight when switching to tour
     if (panelName === 'tour') {
-      var slBtn = document.getElementById('spotlight-btn');
-      if (slBtn && slBtn.getAttribute('aria-pressed') === 'true') {
-        slBtn.click();
-      }
       // Reset form fields when arriving at tour panel (if no active tour)
       if (!UA.Tour.isActive()) {
         UA.Tour.resetForm();
@@ -1018,8 +1044,8 @@ window.UrbanArt = window.UrbanArt || {};
     }
 
     // On mobile, expand sidebar when switching panels
-    if (window.matchMedia('(max-width: 768px)').matches) {
-      elements.sidebar.classList.add('is-expanded');
+    if (window.matchMedia(MOBILE_QUERY).matches) {
+      setSidebarExpanded(true);
     }
 
     // Move focus to the new panel so screen reader users land in the content
@@ -1170,7 +1196,7 @@ window.UrbanArt = window.UrbanArt || {};
       title.className = 'card-title';
       title.textContent = data.name;
       body.appendChild(title);
-      if (likedArtworkObj && likedArtworkObj.neighborhood) {
+      if (likedArtworkObj && likedArtworkObj.neighborhood && likedArtworkObj.neighborhood !== 'Unknown') {
         var metaEl = document.createElement('div');
         metaEl.className = 'card-description';
         metaEl.textContent = likedArtworkObj.neighborhood;
@@ -1182,15 +1208,16 @@ window.UrbanArt = window.UrbanArt || {};
       li.appendChild(removeBtn);
 
       li.addEventListener('click', (function (artId) {
-        return function () { selectArtwork(artId); switchPanel('search'); };
+        // Switch first: switching panels closes any open detail panel
+        return function () { switchPanel('search'); selectArtwork(artId); };
       }(id)));
       li.addEventListener('keydown', (function (artId) {
         return function (e) {
           if (e.key === 'Enter' || e.key === ' ') {
             e.preventDefault();
             e.stopPropagation();
-            selectArtwork(artId);
             switchPanel('search');
+            selectArtwork(artId);
           }
         };
       }(id)));
@@ -1289,10 +1316,13 @@ window.UrbanArt = window.UrbanArt || {};
       meta.textContent = '~' + tour.duration + ' min, ' + tour.distance;
       body.appendChild(meta);
 
-      var removeBtn = createRemoveBtn('Remove saved tour', function () {
-        removeSavedTour(idx);
-        renderProfileTours();
-      });
+      // Capture idx per iteration; the shared loop variable is -1 by click time
+      var removeBtn = createRemoveBtn('Remove saved tour', (function (tourIndex) {
+        return function () {
+          removeSavedTour(tourIndex);
+          renderProfileTours();
+        };
+      }(idx)));
 
       li.appendChild(header);
       li.appendChild(body);
@@ -1332,6 +1362,7 @@ window.UrbanArt = window.UrbanArt || {};
   }
 
   function handleFeedbackVote(vote) {
+    if (!state.selectedArtworkId) return;
     var btn = vote === 'up' ? elements.feedbackUp : elements.feedbackDown;
     var wasSelected = btn.classList.contains('is-selected');
     var existing = loadAllFeedback()[state.selectedArtworkId];
@@ -1373,7 +1404,10 @@ window.UrbanArt = window.UrbanArt || {};
     
     if (!vote && !comment) return;
 
-    saveFeedback(state.selectedArtworkId, vote, comment);
+    // An empty box keeps the previously saved comment instead of erasing it
+    var previous = loadAllFeedback()[state.selectedArtworkId];
+    var savedComment = comment || (previous && previous.comment) || '';
+    saveFeedback(state.selectedArtworkId, vote, savedComment);
 
     elements.feedbackComment.value = '';
 
@@ -1551,25 +1585,28 @@ window.UrbanArt = window.UrbanArt || {};
     });
 
     elements.artworkList.addEventListener('scroll', function () {
+      // Cards move under a still cursor without firing mouseleave: drop the hover
+      UA.Map.hideHoverPopup();
+      UA.Map.unhoverMarker();
       var el = elements.artworkList;
       if (el.scrollTop + el.clientHeight >= el.scrollHeight - 200) {
         appendNextPage();
       }
     });
 
+    // On mobile the whole search panel scrolls, not the list: page from there too
+    var searchContent = elements.panels.search.querySelector('.sidebar-content');
+    if (searchContent) {
+      searchContent.addEventListener('scroll', function () {
+        if (searchContent.scrollTop + searchContent.clientHeight >= searchContent.scrollHeight - 200) {
+          appendNextPage();
+        }
+      });
+    }
+
     elements.artworkList.addEventListener('click', function (e) {
       var item = e.target.closest('.artwork-card');
       if (item) selectArtwork(item.dataset.artworkId, { fromList: true });
-    });
-
-    elements.artworkList.addEventListener('mouseover', function (e) {
-      var item = e.target.closest('.artwork-card');
-      if (item) UA.Map.showHoverPopup(item.dataset.artworkId);
-    });
-
-    elements.artworkList.addEventListener('mouseout', function (e) {
-      var item = e.target.closest('.artwork-card');
-      if (item) UA.Map.hideHoverPopup();
     });
 
     elements.artworkList.addEventListener('keydown', function (e) {
@@ -1583,9 +1620,8 @@ window.UrbanArt = window.UrbanArt || {};
     elements.detailClose.addEventListener('click', closeDetailPanel);
 
     // Drag-to-move for detail panel
-    // Strategy: keep CSS layout (top:50%, right:100px, transform:translateY(-50%)) intact.
-    // Apply drag offset as additional CSS variables --drag-x / --drag-y so the panel's
-    // own transform is untouched and no layout recalculation jumps occur.
+    // The drag offset is applied through the CSS variables --drag-x / --drag-y,
+    // which the panel's transform in styles.css adds to its normal position.
     (function () {
       var dragHandle = document.getElementById('detail-drag-handle');
       if (!dragHandle) return;
@@ -1827,6 +1863,11 @@ window.UrbanArt = window.UrbanArt || {};
     elements.sidebarNav.addEventListener('click', function (e) {
       var btn = e.target.closest('[role="tab"]');
       if (btn && btn.dataset.panel) {
+        // On mobile, tapping the current tab reopens a collapsed sidebar
+        if (btn.dataset.panel === state.activePanel &&
+            window.matchMedia(MOBILE_QUERY).matches) {
+          setSidebarExpanded(true);
+        }
         switchPanel(btn.dataset.panel);
       }
     });
@@ -1902,7 +1943,7 @@ window.UrbanArt = window.UrbanArt || {};
       }
     }
 
-    // Export log button
+    // Export log button (commented out in index.html by default)
     var exportBtn = document.getElementById('export-log');
     if (exportBtn) {
       exportBtn.addEventListener('click', function () {
@@ -1918,29 +1959,21 @@ window.UrbanArt = window.UrbanArt || {};
     // Tour itinerary stop clicks and keyboard activation
     var tourItinerary = document.getElementById('tour-itinerary');
     if (tourItinerary) {
-      function activateStop(stop) {
-        if (stop.dataset.artworkId) {
-          UA.Logger.log('tour_stop_clicked', {
-            artworkId: stop.dataset.artworkId,
-            stopNumber: stop.dataset.stopNumber ? parseInt(stop.dataset.stopNumber, 10) : null
-          });
-          flyToArtwork(stop.dataset.artworkId);
-        } else if (stop.dataset.lat && stop.dataset.lng) {
-          UA.Map.flyTo({ lat: parseFloat(stop.dataset.lat), lng: parseFloat(stop.dataset.lng) });
-        }
+      // Logging only: each row's own handlers in tour.js open the stop and move
+      // the map. Moving it here too started a second, competing animation.
+      function logStop(stop) {
+        if (!stop || !stop.dataset.artworkId) return;
+        UA.Logger.log('tour_stop_clicked', {
+          artworkId: stop.dataset.artworkId,
+          stopNumber: stop.dataset.stopNumber ? parseInt(stop.dataset.stopNumber, 10) : null
+        });
       }
 
       tourItinerary.addEventListener('click', function (e) {
-        var stop = e.target.closest('.tour-stop');
-        if (stop) activateStop(stop);
+        logStop(e.target.closest('.tour-stop'));
       });
       tourItinerary.addEventListener('keydown', function (e) {
-        if (e.key === 'Enter' || e.key === ' ') {
-          var stop = e.target.closest('.tour-stop');
-          if (!stop) return;
-          e.preventDefault();
-          activateStop(stop);
-        }
+        if (e.key === 'Enter' || e.key === ' ') logStop(e.target.closest('.tour-stop'));
       });
     }
 
@@ -2046,16 +2079,17 @@ window.UrbanArt = window.UrbanArt || {};
         }
       }
 
-      // Alt+1–4: sidebar panel shortcuts
+      // Alt+1–3: sidebar panels; Alt+4: settings
       if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
-        var panelMap = { '1': 'search', '2': 'tour', '3': 'profile' };
-        if (panelMap[e.key]) {
+        // e.code, not e.key: on macOS, Option+digit turns e.key into a symbol like "¡"
+        var panelMap = { 'Digit1': 'search', 'Digit2': 'tour', 'Digit3': 'profile' };
+        if (panelMap[e.code]) {
           e.preventDefault();
-          switchPanel(panelMap[e.key]);
+          switchPanel(panelMap[e.code]);
           // Focus the panel for screen reader users
-          var panel = document.getElementById('panel-' + panelMap[e.key]);
+          var panel = document.getElementById('panel-' + panelMap[e.code]);
           if (panel) panel.focus();
-        } else if (e.key === '4') {
+        } else if (e.code === 'Digit4') {
           e.preventDefault();
           openSettings();
         }
@@ -2063,14 +2097,19 @@ window.UrbanArt = window.UrbanArt || {};
     });
   }
 
-  function toggleSidebar() {
-    var isExpanded = elements.sidebar.classList.toggle('is-expanded');
-    UA.Logger.log('sidebar_toggle', { expanded: isExpanded });
+  function setSidebarExpanded(isExpanded) {
+    elements.sidebar.classList.toggle('is-expanded', isExpanded);
     elements.sidebarToggle.setAttribute('aria-expanded', String(isExpanded));
     elements.sidebarToggle.setAttribute(
       'aria-label',
       isExpanded ? 'Close artwork panel' : 'Open artwork panel'
     );
+  }
+
+  function toggleSidebar() {
+    var isExpanded = !elements.sidebar.classList.contains('is-expanded');
+    setSidebarExpanded(isExpanded);
+    UA.Logger.log('sidebar_toggle', { expanded: isExpanded });
     UA.Accessibility.announce(isExpanded ? 'Artwork panel opened.' : 'Artwork panel closed.');
   }
 
@@ -2111,7 +2150,7 @@ window.UrbanArt = window.UrbanArt || {};
       }
     } catch (e) { /* ignore */ }
 
-    // Group artworks by unique panorama coordinates to reduce API calls
+    // Group artworks by coordinates (rounded to 5 decimals, ~1 m) to reduce API calls
     var coordGroups = {};  // "lat,lng" -> { lat, lng, artworkIds: [] }
     for (var i = 0; i < state.artworks.length; i++) {
       var art = state.artworks[i];
@@ -2128,8 +2167,7 @@ window.UrbanArt = window.UrbanArt || {};
 
     var coordKeys = Object.keys(coordGroups);
 
-    // Reverse geocode a sample from each cluster region rather than all 115.
-    // Grid-sample: divide bounding box into cells, pick one point per cell.
+    // Geocode one point per ~300 m grid cell rather than every point
     var samplePoints = gridSample(coordGroups, coordKeys, 0.003); // ~300m cells
 
     // Reverse geocode each sample point sequentially to be API-friendly

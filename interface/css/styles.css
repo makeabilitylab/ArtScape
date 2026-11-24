@@ -17,7 +17,7 @@
   --color-focus-ring: rgba(95, 34, 236, 0.1);
   --color-on-focus: #FFFFFF;
 
-  /* Nav rail active state */
+  /* Sidebar tab active state */
   --color-nav-active-bg: rgba(95, 34, 236, 0.1);
   --color-nav-active-text: #5F22EC;
 
@@ -253,8 +253,6 @@ body.dark-mode *::-webkit-scrollbar-thumb:hover {
   background: var(--color-scrollbar-thumb-hover);
 }
 
-/* Dark mode: card hover uses elevation system automatically */
-
 /* Dark mode: range slider thumb border matches dark bg */
 body.dark-mode .range-slider input[type="range"]::-webkit-slider-thumb {
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
@@ -306,6 +304,12 @@ body.dark-mode .detail-panel-content {
 }
 
 /* ===== Reset ===== */
+/* The hidden attribute must win over any display rule set on a class.
+   The detail panel is excluded: it stays rendered while hidden so it can slide in. */
+[hidden]:not(.detail-panel) {
+  display: none !important;
+}
+
 *, *::before, *::after {
   box-sizing: border-box;
   margin: 0;
@@ -630,7 +634,7 @@ header h1 {
   overflow: hidden;
 }
 
-/* Tour and settings panels need their sidebar content to scroll */
+/* Tour panel: the whole content scrolls */
 #panel-tour > .sidebar-content {
   overflow-y: auto;
 }
@@ -1280,7 +1284,7 @@ header h1 {
   color: var(--color-text-primary);
 }
 
-/* ===== Range Filters (Confidence / Interestingness) ===== */
+/* ===== Range Filters (Confidence / Interestingness / Size) ===== */
 .range-filters {
   display: flex;
   flex-direction: row;
@@ -1302,6 +1306,8 @@ header h1 {
   display: flex;
   justify-content: space-between;
   align-items: baseline;
+  flex-wrap: wrap; /* if the range doesn't fit beside the name, it drops below whole */
+  column-gap: 4px;
   font-size: var(--font-size-sm);
   font-weight: 500;
   color: var(--color-text-secondary);
@@ -1312,6 +1318,7 @@ header h1 {
   font-weight: 600;
   color: var(--color-text-primary);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .range-slider {
@@ -1560,7 +1567,7 @@ body.dark-mode .sort-select {
   animation: card-pop 0.2s ease-out forwards;
 }
 
-/* ===== Artwork Cards (Airbnb-style) ===== */
+/* ===== Artwork Cards ===== */
 .artwork-card {
   border-radius: var(--border-radius);
   overflow: hidden;
@@ -1901,7 +1908,7 @@ body.dark-mode .map-control-btn.is-active {
 }
 
 /* Show on hover over the image area */
-.detail-image-wrapper:hover .detail-zoom-btn,
+.detail-image-wrap:hover .detail-zoom-btn,
 .detail-zoom-btn:focus-visible {
   opacity: 1;
 }
@@ -2203,6 +2210,12 @@ body.dark-mode .map-control-btn.is-active {
 }
 
 /* ===== Hover Popup ===== */
+/* Hover previews let the cursor pass through, so moving across one cannot hold it open.
+   Spotlight popups stay clickable. */
+.hover-popup:not(.hover-popup--spotlight) .mapboxgl-popup-content {
+  pointer-events: none;
+}
+
 .hover-popup .mapboxgl-popup-content {
   padding: var(--space-xs);
   border-radius: var(--border-radius);
@@ -3254,12 +3267,12 @@ body.dark-mode .map-control-btn.is-active {
     border-right: none;
     border-top: var(--divider-thickness) solid var(--color-border);
     z-index: 200;
-    transform: translateY(100%);
-    transition: transform var(--transition-speed) ease-out;
   }
 
-  .sidebar.is-expanded {
-    transform: translateY(0);
+  /* Collapsed: only the toggle bar and the tab bar stay on screen, so the
+     panel can always be reopened. */
+  .sidebar:not(.is-expanded) .sidebar-panel {
+    display: none;
   }
 
   .sidebar-panel {
@@ -3268,6 +3281,41 @@ body.dark-mode .map-control-btn.is-active {
     left: auto;
     right: auto;
     bottom: auto;
+  }
+
+  /* The sheet is short, so each panel scrolls as a whole. On desktop the
+     artwork list scrolls by itself; here it would be squeezed to nothing
+     below the filters. */
+  .sidebar-panel > .sidebar-content,
+  #panel-search > .sidebar-content,
+  #panel-profile > .sidebar-content {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .sidebar-content > * {
+    flex-shrink: 0;
+  }
+
+  .range-filters {
+    gap: var(--space-sm);
+  }
+
+  .range-filter__label {
+    font-size: var(--font-size-xs);
+  }
+
+  /* Always put the range on its own line so all three sliders line up */
+  .range-filter__values {
+    flex-basis: 100%;
+  }
+
+  .artwork-list-section {
+    flex: none;
+  }
+
+  .artwork-list {
+    overflow-y: visible;
   }
 
   .sidebar-toggle {
@@ -3295,6 +3343,7 @@ body.dark-mode .map-control-btn.is-active {
     width: 100%;
     max-width: unset;
     max-height: 70vh;
+    z-index: 250; /* above the bottom sidebar (200) */
     right: 0;
     bottom: 0;
     top: auto;

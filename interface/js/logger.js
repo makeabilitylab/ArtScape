@@ -1,6 +1,6 @@
 /**
- * Activity Logger module - records every user interaction for research analysis.
- * Must be loaded FIRST (before other modules) so UA.Logger is available.
+ * Activity Logger module - records user interactions for research analysis.
+ * Must load before the other app modules so UA.Logger is available.
  */
 window.UrbanArt = window.UrbanArt || {};
 
@@ -28,6 +28,7 @@ window.UrbanArt = window.UrbanArt || {};
     } catch (e) {
       logs = [];
     }
+    if (!Array.isArray(logs)) logs = [];
 
     log('session_start', {
       userAgent: navigator.userAgent,
@@ -84,6 +85,12 @@ window.UrbanArt = window.UrbanArt || {};
     exportJSON: exportJSON,
     clearLogs: clearLogs,
     getSessionId: function () { return sessionId; }
+  };
+
+  /** Folder the artwork photos load from. config.js can point it at another site. */
+  UA.cropsBase = function () {
+    var base = window.CROPS_BASE_URL || 'crops/';
+    return base.charAt(base.length - 1) === '/' ? base : base + '/';
   };
 
   /** Show or hide an element via the hidden attribute. */

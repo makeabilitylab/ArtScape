@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Urban Art Discovery & Exploration</title>
-  <meta name="description" content="Discover murals, mosaics, sculptures, and graffiti in your city with an accessible, interactive map.">
+  <title>ArtScape</title>
+  <meta name="description" content="Discover murals, mosaics, sculptures, and graffiti in Seattle.">
 
   <!-- Mapbox GL JS v3 -->
   <link href="https://api.mapbox.com/mapbox-gl-js/v3.9.3/mapbox-gl.css" rel="stylesheet">
@@ -35,10 +35,13 @@
 
   <header role="banner">
     <div class="header-content">
-      <h1>Urban Art Discovery & Exploration</h1>
-      <p class="tagline">Explore murals, mosaics, sculptures, and graffiti in your city</p>
+      <h1>ArtScape</h1>
+      <p class="tagline">Explore murals, mosaics, sculptures, and graffiti in Seattle</p>
     </div>
+    <!-- Export Log button: hidden on the public site, uncomment for study sessions.
+         Console alternative: UrbanArt.Logger.exportJSON()
     <button id="export-log" class="export-log-btn">Export Log</button>
+    -->
     <button id="header-settings-btn" class="header-settings-btn" aria-label="Settings" aria-expanded="false" aria-keyshortcuts="Alt+4">
       <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <circle cx="12" cy="12" r="3"/>
@@ -788,6 +791,7 @@
   </main>
 
   <!-- Application scripts (order matters) -->
+  <script src="js/config.js"></script>
   <script src="js/logger.js"></script>
   <script src="js/accessibility.js"></script>
   <script src="js/map.js"></script>

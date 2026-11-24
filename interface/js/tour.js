@@ -10,7 +10,7 @@ window.UrbanArt = window.UrbanArt || {};
   'use strict';
 
   // ---------- Constants ----------
-  var DEFAULT_WALK_SPEED = 80;   // ~3 mph / ~4.8 km/h (default ~20 min/mile)
+  var DEFAULT_WALK_SPEED = 80;   // meters per minute (~3 mph, ~20 min/mile)
   function walkSpeed() {
     return (UA.App && UA.App.getWalkSpeed && UA.App.getWalkSpeed()) || DEFAULT_WALK_SPEED;
   }
@@ -39,7 +39,7 @@ window.UrbanArt = window.UrbanArt || {};
   };
 
   var startLocation = null;  // { lng, lat } or null (= map center)
-  var endLocation = null;    // { lng, lat } or null (= open-ended)
+  var endLocation = null;    // { lng, lat } or null (= round trip back to start)
   var currentPicking = null; // 'start' | 'end' | null
 
   // Geocoding autocomplete state
@@ -52,7 +52,7 @@ window.UrbanArt = window.UrbanArt || {};
   var selectedNeighborhood = null;  // { name, center: {lat,lng} } or null
   var neighborhoods = {};           // populated via onNeighborhoodsReady
 
-  // Mini-map state
+  // Mini-map state (the map view is currently commented out in index.html)
   var miniMap = null;
   var miniMapMarkers = {};
   var miniMapInited = false;
@@ -80,7 +80,6 @@ window.UrbanArt = window.UrbanArt || {};
     elements.tourSaveBtn = document.getElementById('tour-save-btn');
     elements.tourClearBtn = document.getElementById('tour-clear-btn');
     elements.tourError = document.getElementById('tour-error');
-    elements.tourLoading = null; // removed — spinner no longer shown
     elements.tourCategoryCheckboxes = document.querySelectorAll(
       '#tour-dialog input[name="tour-category"]'
     );
@@ -127,7 +126,7 @@ window.UrbanArt = window.UrbanArt || {};
       })(elements.tourSections[s]);
     }
 
-    // Neighborhood view toggle (List / Map)
+    // Neighborhood view toggle (List / Map) — buttons currently commented out in index.html
     if (elements.viewListBtn) {
       elements.viewListBtn.addEventListener('click', function () { setNeighborhoodView('list'); });
     }
@@ -189,7 +188,7 @@ window.UrbanArt = window.UrbanArt || {};
 
     elements.tourBookmarkBtn.addEventListener('click', saveTourFromBookmark);
 
-    // Keep old save button as fallback
+    // The Save Tour button under the results does the same as the bookmark icon
     elements.tourSaveBtn.addEventListener('click', function () {
       saveTourFromBookmark();
     });
@@ -237,7 +236,6 @@ window.UrbanArt = window.UrbanArt || {};
   }
 
   // ---------- Geocoding Autocomplete ----------
-
   function getInputEl(which) {
     return which === 'start' ? elements.startInput : elements.endInput;
   }
@@ -460,6 +458,9 @@ window.UrbanArt = window.UrbanArt || {};
   function selectSuggestion(result, which) {
     var input = getInputEl(which);
 
+    // Drop any suggestion lookup still pending, or it would reopen the list
+    clearTimeout(geocodeTimers[which]);
+
     // Show the name immediately while we fetch coordinates
     input.value = result.name;
     input.classList.add('is-set');
@@ -515,7 +516,7 @@ window.UrbanArt = window.UrbanArt || {};
   function updateDistanceUnitLabels(unit) {
     var unitSpan = document.querySelector('.tour-form__unit');
     if (unitSpan) unitSpan.textContent = unit;
-    var srLabel = document.getElementById('duration-distance-hint');
+    var srLabel = document.getElementById('distance-duration-hint');
     if (srLabel) {
       srLabel.textContent = unit === 'kilometers'
         ? 'Fill in one of the two fields. Duration is in minutes (5 to 180). Distance is in kilometers (0.1 to 16).'
@@ -598,9 +599,9 @@ window.UrbanArt = window.UrbanArt || {};
     // Confidence: 0-0.3
     score += artwork.confidence * 0.3;
 
-    // Theme match: 0-0.3
-    if (theme) {
-      var keywords = theme.split(/\s+/);
+    // Theme match: 0-0.4
+    var keywords = theme ? theme.split(/[\s,]+/).filter(Boolean) : [];
+    if (keywords.length) {
       var desc = (artwork.description || '').toLowerCase();
       var name = (artwork.name || '').toLowerCase();
       var matchCount = 0;
@@ -609,24 +610,20 @@ window.UrbanArt = window.UrbanArt || {};
           matchCount++;
         }
       }
-      score += (matchCount / keywords.length) * 0.3;
+      score += (matchCount / keywords.length) * 0.4;
     } else {
-      score += 0.3;
+      score += 0.4;
     }
 
-    // Interestingness (1-5 scale, null/0 = unrated): 0-0.3
+    // Interestingness (1-5; unrated artworks default to 1 in app.js): 0-0.3
     if (artwork.interestingness) {
       score += (artwork.interestingness / 5) * 0.3;
     }
-
-    // Base bonus
-    score += 0.1;
 
     return score;
   }
 
   // ---------- Selection ----------
-
   /**
    * Estimate total walking distance (meters) for a set of stops using
    * nearest-neighbor ordering: origin → stop1 → … → stopN → destination.
@@ -750,7 +747,7 @@ window.UrbanArt = window.UrbanArt || {};
       candidates.push(item);
     }
 
-    // Minimum spacing between stops: 80m (~0.05 miles)), waived if both stops are
+    // Minimum spacing between stops: 80m (~0.05 miles), waived if both stops are
     // high-quality (interestingness >= 4 AND confidence >= 0.95).
     var MIN_SPACING_M = 80;
 
@@ -772,8 +769,8 @@ window.UrbanArt = window.UrbanArt || {};
     }
 
     // Greedily add stops while staying within budget.
-    // When the user specifies an exact stop count, skip budget constraints —
-    // the stop target takes priority over time/distance limits.
+    // With an explicit stop count, skip the budget check here; the post-trim
+    // in generateTour still enforces any time/distance limit.
     var selected = [];
     for (var c = 0; c < candidates.length && selected.length < stopCap; c++) {
       if (tooClose(candidates[c].artwork, selected)) continue;
@@ -880,6 +877,20 @@ window.UrbanArt = window.UrbanArt || {};
     var appState = UA.App.getState();
     var artworks = appState.artworks;
 
+    // Text typed into a location field counts only once a suggestion or a map
+    // point was chosen. Otherwise the tour would be named after a place it
+    // does not start or end at.
+    if (elements.startInput.value.trim() && !startLocation) {
+      showError('Start location not set. Choose one of the suggestions or pick it on the map, ' +
+        'or clear the field to start from the map center.');
+      return;
+    }
+    if (elements.endInput.value.trim() && !endLocation) {
+      showError('End location not set. Choose one of the suggestions or pick it on the map, ' +
+        'or clear the field for a round trip.');
+      return;
+    }
+
     var origin = startLocation || UA.Map.getCenter();
     // Default to round-trip: return to start if no end location set
     var destination = endLocation || origin;
@@ -978,9 +989,8 @@ window.UrbanArt = window.UrbanArt || {};
     UA.Map.clearTourLayers();
 
     // Post-trim: if the optimized route exceeds the user's budget, drop the stop
-    // that contributes most to route length and re-optimize. Repeat until within
-    // budget or only 2 stops remain (can't go lower). This guarantees the final
-    // route never exceeds what the user asked for.
+    // that adds the most route length and re-optimize. Repeat until within
+    // budget or only 2 stops remain.
     function optimizeWithTrim(stops) {
       return optimizeRoute(origin, stops, destination, isRoundTrip)
         .then(function (result) {
@@ -1031,13 +1041,16 @@ window.UrbanArt = window.UrbanArt || {};
         drawRoute(result.geometry);
         drawStops(result.orderedArtworks);
 
-        // Dim non-tour markers and show start/end endpoint markers
+        // Swap the form's start/end markers for the tour's endpoint markers
         UA.Map.setStartMarker(null);
         UA.Map.setEndMarker(null);
-        UA.Map.dimMarkers(true);
         UA.Map.setTourEndpointMarkers(origin, isRoundTrip ? null : destination);
 
-        UA.Map.fitToCoordinates(result.geometry.coordinates);
+        // Show the tour and dim the other markers, unless the user left the
+        // tour panel while the route was loading; it appears when they return.
+        var onTourPanel = UA.App.getState().activePanel === 'tour';
+        UA.Map.setTourLayersVisible(onTourPanel);
+        if (onTourPanel) UA.Map.fitToCoordinates(result.geometry.coordinates);
 
         renderItinerary(result.orderedArtworks, result.legs, origin, destination, isRoundTrip);
 
@@ -1269,7 +1282,7 @@ window.UrbanArt = window.UrbanArt || {};
 
     if (orderedArtworks.length === 0) return;
 
-    // Fake legs from stored leg durations (seconds) — distances filled in below
+    // Rebuild legs from stored durations (minutes → seconds); distances filled in below
     var legs = (savedTour.legDurations || []).map(function (d) {
       return { duration: d * 60, distance: 0 };
     });
@@ -1402,7 +1415,6 @@ window.UrbanArt = window.UrbanArt || {};
   }
 
   // ---------- Helpers ----------
-
   function toggleSection(section, heading) {
     var isCollapsed = section.classList.toggle('is-collapsed');
     heading.setAttribute('aria-expanded', String(!isCollapsed));
@@ -1483,7 +1495,6 @@ window.UrbanArt = window.UrbanArt || {};
   }
 
   // ---------- Neighborhood Explorer ----------
-
   function setNeighborhoodView(view) {
     activeNeighborhoodView = view;
     var isMap = (view === 'map');
@@ -1689,6 +1700,9 @@ window.UrbanArt = window.UrbanArt || {};
       miniMap.setStyle(isDark
         ? 'mapbox://styles/mapbox/dark-v11'
         : 'mapbox://styles/mapbox/light-v11');
+    },
+    onPanelHide: function () {
+      cancelPicking();
     },
     onPanelShow: function () {
       if (miniMapInited && activeNeighborhoodView === 'map') {

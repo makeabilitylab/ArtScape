@@ -1,6 +1,6 @@
 /**
- * Filters module - Category checkboxes, search, and viewport bounds filtering.
- * Depends on: accessibility.js
+ * Filters module - search, category, neighborhood, range-slider and viewport filtering.
+ * Depends on: logger.js, accessibility.js
  */
 window.UrbanArt = window.UrbanArt || {};
 
@@ -27,6 +27,7 @@ window.UrbanArt = window.UrbanArt || {};
   var sizeMax = 4;
   var SIZE_LABELS = ['XS', 'S', 'M', 'L', 'XL'];
   var SIZE_INDEX = { xs: 0, s: 1, m: 2, l: 3, xl: 4 };
+  var _sliderRefreshers = []; // one per range slider: redraws its track and labels
 
   function init(artworks, onChange) {
     allArtworks = artworks;
@@ -242,6 +243,10 @@ window.UrbanArt = window.UrbanArt || {};
       maxInput.addEventListener('change', announceSliderChange);
 
       updateTrack();
+      _sliderRefreshers.push(function () {
+        updateTrack();
+        updateLabel();
+      });
     });
   }
 
@@ -282,8 +287,7 @@ window.UrbanArt = window.UrbanArt || {};
 
   /**
    * Score a single query word against a target string.
-   * Tries exact substring first, then stemmed substring, then subsequence.
-   * Returns -1 if no match.
+   * Exact substring scores 100, a stemmed word match 80, no match -1.
    */
   function wordScore(target, queryWord) {
     if (!target) return -1;
@@ -348,7 +352,12 @@ window.UrbanArt = window.UrbanArt || {};
     var raw = searchInput ? searchInput.value.trim().toLowerCase() : '';
     var activeCategories = getActiveCategories();
 
-    // First pass: category + search (for map markers — all matching, regardless of viewport)
+    // Refresh the neighborhood dropdown's per-neighborhood match counts
+    if (source !== 'viewport') {
+      _updateNeighborhoodDropdown();
+    }
+
+    // First pass: every filter except viewport (drives the map markers)
     var scoreCache = {};
 
     var categorySearchFiltered = allArtworks.filter(function (artwork) {
@@ -362,7 +371,7 @@ window.UrbanArt = window.UrbanArt || {};
       return true;
     });
 
-    // Sort by fuzzy score descending when a query is active
+    // Order by search score (app.js then re-sorts the list by the chosen sort field)
     if (queryWords.length) {
       categorySearchFiltered = categorySearchFiltered.slice().sort(function (a, b) {
         return scoreCache[b.id] - scoreCache[a.id];
@@ -384,11 +393,6 @@ window.UrbanArt = window.UrbanArt || {};
         countEl.textContent = n > 0 ? n : '';
       }
     });
-
-    // Update neighborhood dropdown counts/visibility based on current filters
-    if (source !== 'viewport') {
-      _updateNeighborhoodDropdown();
-    }
 
     if (onChangeCallback) {
       onChangeCallback(categorySearchFiltered, inViewFiltered, source || 'filter');
@@ -421,7 +425,7 @@ window.UrbanArt = window.UrbanArt || {};
 
   /**
    * Replace the artwork dataset after async load and re-apply current filters.
-   * Called by app.js once artworks-flat.json is ready.
+   * Called by app.js once artworks.json is ready.
    */
   function reset(artworks) {
     allArtworks = artworks;
@@ -445,7 +449,8 @@ window.UrbanArt = window.UrbanArt || {};
   /**
    * Rebuild the neighborhood dropdown based on current filters (excluding
    * the neighborhood filter itself).  Only neighborhoods that have matching
-   * artworks are shown, sorted by count descending.
+   * artworks are shown, sorted by count descending. The selected neighborhood
+   * is always kept, even with no matches, so the filter stays on.
    */
   function _updateNeighborhoodDropdown() {
     if (!neighborhoodSelect || !_neighborhoodData) return;
@@ -478,21 +483,16 @@ window.UrbanArt = window.UrbanArt || {};
         return a.localeCompare(b);
       });
 
+    if (currentVal && !counts[currentVal]) names.push(currentVal);
+
     names.forEach(function (name) {
       var opt = document.createElement('option');
       opt.value = name;
-      opt.textContent = name + ' (' + counts[name] + ')';
+      opt.textContent = name + ' (' + (counts[name] || 0) + ')';
       neighborhoodSelect.appendChild(opt);
     });
 
-    // Restore selection if it still exists; otherwise clear it
-    if (currentVal && counts[currentVal]) {
-      neighborhoodSelect.value = currentVal;
-    } else if (currentVal && !counts[currentVal]) {
-      neighborhoodSelect.value = '';
-      selectedNeighborhood = '';
-      UA.setVisible(neighborhoodClearBtn, false);
-    }
+    neighborhoodSelect.value = currentVal;
   }
 
   /**
@@ -533,23 +533,14 @@ window.UrbanArt = window.UrbanArt || {};
     interestingnessMin = 1; interestingnessMax = 5;
     sizeMin = 0; sizeMax = 4;
 
-    // Reset slider DOM elements
+    // Reset the slider inputs, then redraw their tracks, labels and ARIA text
     document.querySelectorAll('.range-slider').forEach(function (slider) {
       var minInput = slider.querySelector('.range-slider__min');
       var maxInput = slider.querySelector('.range-slider__max');
       if (minInput) minInput.value = minInput.min;
       if (maxInput) maxInput.value = maxInput.max;
-      slider.style.setProperty('--track-left', '0%');
-      slider.style.setProperty('--track-right', '0%');
     });
-
-    // Reset range labels
-    var confEl = document.getElementById('confidence-values');
-    if (confEl) confEl.textContent = '0% – 100%';
-    var intEl = document.getElementById('interestingness-values');
-    if (intEl) intEl.textContent = '1 – 5';
-    var sizeEl = document.getElementById('size-values');
-    if (sizeEl) sizeEl.textContent = 'XS – XL';
+    _sliderRefreshers.forEach(function (refresh) { refresh(); });
 
     applyFilters();
   }

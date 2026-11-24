@@ -1,7 +1,6 @@
 /**
- * Map module - Mapbox GL JS initialization, native GeoJSON layers, camera control.
- * Renders one circle per artwork at its estimated location using addSource/addLayer.
- * Depends on: accessibility.js
+ * Map module - Mapbox GL JS setup, artwork marker layers, tour layers, camera control.
+ * Depends on: config.js (token), logger.js, accessibility.js
  */
 window.UrbanArt = window.UrbanArt || {};
 
@@ -12,15 +11,16 @@ window.UrbanArt = window.UrbanArt || {};
     return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   }
 
-  // Delegates to UA.App.cropUrl at runtime (app.js loads after map.js)
+  // Same path format as cropUrl() in app.js, which loads after this file
   function cropUrl(panoramaId, detectionId) {
-    return 'crops/' + panoramaId + '_' + detectionId + '.jpg';
+    return UA.cropsBase() + panoramaId + '_' + detectionId + '.jpg';
   }
 
-  var MAPBOX_TOKEN = 'YOUR_MAPBOX_PUBLIC_TOKEN';
-  window.MAPBOX_TOKEN = MAPBOX_TOKEN;
+  // Set by js/config.js (not committed — copy js/config.example.js to create it)
+  var MAPBOX_TOKEN = window.MAPBOX_TOKEN;
+  var TOKEN_PLACEHOLDER = 'YOUR_MAPBOX_PUBLIC_TOKEN';
   var SOURCE_ID = 'pano-markers';
-  var FLAT_SOURCE_ID = 'pano-markers-flat'; // Non-clustered source for search mode
+  var FLAT_SOURCE_ID = 'pano-markers-flat'; // Non-clustered source (flat mode)
   var CLUSTER_MAX_ZOOM = 13;  // Points unclustered at zoom 14+
   var CLUSTER_RADIUS = 80;    // Pixels to cluster within — keeps visible markers to ~50 at mid-zoom
 
@@ -29,14 +29,11 @@ window.UrbanArt = window.UrbanArt || {};
   var _initialView = null;    // { center, zoom } captured after first fitMapToMarkers
   var _navControl = null;     // Mapbox NavigationControl instance
   var artworkCoords = {};     // { artworkId: [lng, lat] }
-  var artworkMeta = {};       // { artworkId: { name, neighborhood } }
   var _fullGeojson = null;  // Full GeoJSON for all artworks
   var _allArtworks = [];    // Full artwork list for spotlight lookups
-  var _flatMode = false;    // Whether we're in flat (unclustered search) mode
+  var _flatMode = false;    // true while markers are drawn unclustered
   var _lastVisibleSet = null; // Last filter set — reapplied after zoom to restore dimming
   var viewportChangeTimeout = null;
-  var mapIsMoving = false;
-  var suppressAnnouncements = false;
   var hoverPopup = null;
   var hoverTimer = null;
   var _hoveredArtworkId = null;
@@ -205,6 +202,25 @@ window.UrbanArt = window.UrbanArt || {};
   }
 
   function init() {
+    // Without a token or the Mapbox library, show a message instead of a blank
+    // map. `map` stays null and every public function below does nothing.
+    var problem = null;
+    if (!MAPBOX_TOKEN || MAPBOX_TOKEN === TOKEN_PLACEHOLDER) {
+      problem = 'Map unavailable: no Mapbox token found. ' +
+        'Copy js/config.example.js to js/config.js and add your token.';
+    } else if (typeof mapboxgl === 'undefined') {
+      problem = 'Map unavailable: the Mapbox library could not be loaded.';
+    }
+    if (problem) {
+      var notice = document.createElement('p');
+      notice.setAttribute('role', 'alert');
+      notice.style.padding = '2rem';
+      notice.textContent = problem;
+      document.getElementById('map').appendChild(notice);
+      console.error(problem);
+      return;
+    }
+
     mapboxgl.accessToken = MAPBOX_TOKEN;
 
     syncColorsFromCSS();
@@ -252,14 +268,10 @@ window.UrbanArt = window.UrbanArt || {};
       }
     });
 
-    map.on('movestart', function () {
-      mapIsMoving = true;
-    });
-
     function dispatchZoomChanged() {
       var rawZoom = map.getZoom();
       var zoom = Math.round(rawZoom);
-document.dispatchEvent(new CustomEvent('mapZoomChanged', { detail: { zoom: zoom, rawZoom: rawZoom } }));
+      document.dispatchEvent(new CustomEvent('mapZoomChanged', { detail: { zoom: zoom, rawZoom: rawZoom } }));
     }
 
     map.on('zoomend', function () {
@@ -268,8 +280,6 @@ document.dispatchEvent(new CustomEvent('mapZoomChanged', { detail: { zoom: zoom,
     });
 
     map.on('moveend', function () {
-      mapIsMoving = false;
-
       var center = map.getCenter();
       UA.Logger.log('map_move', {
         center: { lat: center.lat, lng: center.lng },
@@ -342,9 +352,8 @@ document.dispatchEvent(new CustomEvent('mapZoomChanged', { detail: { zoom: zoom,
       var lng = artwork.coordinates.lng;
       var lat = artwork.coordinates.lat;
 
-      // Store per-artwork coords and meta for viewport sync and announcements
+      // Per-artwork coords, used for viewport sync and highlighting
       artworkCoords[artwork.id] = [lng, lat];
-      artworkMeta[artwork.id] = { name: artwork.name, neighborhood: artwork.neighborhood };
 
       features.push({
         type: 'Feature',
@@ -377,7 +386,8 @@ document.dispatchEvent(new CustomEvent('mapZoomChanged', { detail: { zoom: zoom,
   }
 
   /**
-   * Add GeoJSON source and native circle/symbol layers.
+   * Create the marker sources and layers, skipping any that already exist.
+   * Runs on map load and again after every style (theme) swap.
    */
   function addMarkers(artworks) {
     var geojson = buildGeoJSON(artworks);
@@ -435,7 +445,7 @@ document.dispatchEvent(new CustomEvent('mapZoomChanged', { detail: { zoom: zoom,
       });
     }
 
-    // Apply the same paint to the flat search markers
+    // Unclustered markers (flat mode); dimmed = filtered out
     if (!map.getLayer('flat-markers-circle')) {
       map.addLayer({
         id: 'flat-markers-circle',
@@ -511,7 +521,7 @@ document.dispatchEvent(new CustomEvent('mapZoomChanged', { detail: { zoom: zoom,
       });
     }
 
-    // Count badges (cluster mode) — unclustered only, hidden in flat mode
+    // Count badge for a point holding several artworks (count is currently always 1)
     if (!map.getLayer('pano-markers-count')) {
       map.addLayer({
         id: 'pano-markers-count',
@@ -534,7 +544,7 @@ document.dispatchEvent(new CustomEvent('mapZoomChanged', { detail: { zoom: zoom,
       });
     }
 
-    // Layer 4: Accessible label layer — invisible text used by screen readers
+    // Invisible text label (artwork name) per marker
     if (!map.getLayer('pano-markers-label')) {
       map.addLayer({
         id: 'pano-markers-label',
@@ -554,34 +564,7 @@ document.dispatchEvent(new CustomEvent('mapZoomChanged', { detail: { zoom: zoom,
       });
     }
 
-    // ── Flat (search-mode) layers ────────────────────────────────────────────
-    // These mirror the clustered layers but draw from the non-clustered flat source.
-    // They are hidden by default and activated when a search yields ≤ SEARCH_UNCLUSTER_THRESHOLD results.
-
-    // Flat main circles — dimmed = not in search match set
-    if (!map.getLayer('flat-markers-circle')) {
-      map.addLayer({
-        id: 'flat-markers-circle',
-        type: 'symbol',
-        source: FLAT_SOURCE_ID,
-        layout: {
-          visibility: 'none',
-          'icon-image': ['concat', 'cat-', ['get', 'category']],
-          'icon-size': ['interpolate', ['linear'], ['zoom'], 8, 0.2, 11, 0.4, 14, 0.8, 16, 1.2],
-          'icon-allow-overlap': true
-        },
-        paint: {
-          'icon-opacity': [
-            'case',
-            ['boolean', ['feature-state', 'dimmed'], false],
-            0,
-            1
-          ]
-        }
-      });
-    }
-
-    // Flat count badges
+    // Flat-mode count badges (mirrors pano-markers-count)
     if (!map.getLayer('flat-markers-count')) {
       map.addLayer({
         id: 'flat-markers-count',
@@ -611,7 +594,7 @@ document.dispatchEvent(new CustomEvent('mapZoomChanged', { detail: { zoom: zoom,
       });
     }
 
-    // ── Highlight source & layers — separate source so highlighted markers render on top ──
+    // Highlight layers: separate source so highlighted markers render on top
     var HIGHLIGHT_SOURCE = 'highlight-markers';
     if (!map.getSource(HIGHLIGHT_SOURCE)) {
       map.addSource(HIGHLIGHT_SOURCE, {
@@ -655,12 +638,10 @@ document.dispatchEvent(new CustomEvent('mapZoomChanged', { detail: { zoom: zoom,
         }
       });
     }
-    // ─────────────────────────────────────────────────────────────────────────
 
     bindMapEvents();
 
     // Apply theme colors immediately after layers are created
-    var isDark = localStorage.getItem('urbanart_theme') === 'dark';
     UA.Map.applyMapTheme(isDark);
 
     // Start in flat mode if clustering is disabled (the default)
@@ -725,7 +706,7 @@ document.dispatchEvent(new CustomEvent('mapZoomChanged', { detail: { zoom: zoom,
     if (_hoveredArtworkId === props.artworkId) return;
 
     _hoveredArtworkId = props.artworkId;
-    // marker_hover removed — too noisy for research logs (fires on every mousemove)
+    // Hover is deliberately not logged: too noisy for research logs
 
     var coords = feature.geometry.coordinates.slice();
     // Normalize longitude for maps panned beyond ±180°
@@ -813,8 +794,10 @@ document.dispatchEvent(new CustomEvent('mapZoomChanged', { detail: { zoom: zoom,
   }
 
   var _spotlightPopups = [];
+  var _spotlightRun = 0; // bumped on every clear, so a pending pinPopup can tell it is stale
 
   function clearSpotlight() {
+    _spotlightRun++;
     _spotlightPopups.forEach(function (p) { p.remove(); });
     _spotlightPopups = [];
   }
@@ -823,6 +806,7 @@ document.dispatchEvent(new CustomEvent('mapZoomChanged', { detail: { zoom: zoom,
     if (!map || _allArtworks.length === 0) return;
 
     clearSpotlight();
+    var run = _spotlightRun;
     if (hoverPopup) { hoverPopup.remove(); hoverPopup = null; }
     clearTimeout(hoverTimer);
 
@@ -864,6 +848,8 @@ document.dispatchEvent(new CustomEvent('mapZoomChanged', { detail: { zoom: zoom,
 
     // Wait for fly to finish before adding popups so they appear within the viewport
     map.once('moveend', function () {
+      // Spotlight was turned off or refreshed while the map was still moving
+      if (run !== _spotlightRun) return;
       picks.forEach(function (artwork) {
       var d = artworkPopupData(artwork);
       var coords = d.coords;
@@ -914,12 +900,16 @@ document.dispatchEvent(new CustomEvent('mapZoomChanged', { detail: { zoom: zoom,
     });
   }
 
-  // onMarkerMouseLeave is no longer needed — onMapMouseMove handles clearing
-
   /**
    * Map-level click, cursor, and hover popup handlers for the marker layer.
    */
+  var _mapEventsBound = false;
+
   function bindMapEvents() {
+    // Listeners survive style swaps but addMarkers() reruns on each one, so bind once
+    if (_mapEventsBound) return;
+    _mapEventsBound = true;
+
     // Click on a cluster: zoom in to expand it
     map.on('click', 'pano-clusters-circle', function (e) {
       if (!e.features || e.features.length === 0) return;
@@ -968,13 +958,32 @@ document.dispatchEvent(new CustomEvent('mapZoomChanged', { detail: { zoom: zoom,
     // hover hit-testing at all zoom levels (icons shrink to ~4px at low zoom)
     map.on('mousemove', onMapMouseMove);
 
-    // Picking mode: intercept general map clicks
+    // Cursor left the map (onto a panel or control): no further mousemove will clear the hover
+    map.on('mouseout', function () {
+      UA.Map.hideHoverPopup();
+      map.getCanvas().style.cursor = '';
+    });
+
+    // Any map click: finish location picking if active, otherwise open a clicked tour stop
     map.on('click', function (e) {
       if (pickingCallback) {
-        var cb = pickingCallback;
-        pickingCallback = null;
-        map.getContainer().classList.remove('map--picking');
-        cb({ lng: e.lngLat.lng, lat: e.lngLat.lat });
+          var cb = pickingCallback;
+          pickingCallback = null;
+          map.getContainer().classList.remove('map--picking');
+          cb({ lng: e.lngLat.lng, lat: e.lngLat.lat });
+          return;
+      }
+
+      var tourFeatures = map.queryRenderedFeatures(e.point, {
+          layers: ['tour-stops-circle', 'tour-stops-selected'].filter(function (id) {
+              return !!map.getLayer(id);
+          })
+      });
+      if (tourFeatures.length > 0) {
+          var artworkId = tourFeatures[0].properties.artworkId;
+          if (artworkId) {
+              dispatchArtworkSelected(artworkId);
+          }
       }
     });
 
@@ -991,10 +1000,11 @@ document.dispatchEvent(new CustomEvent('mapZoomChanged', { detail: { zoom: zoom,
 
   /**
    * Populate the map with artwork data after initial load.
-   * Called by app.js once artworks-flat.json has been fetched and parsed.
+   * Called by app.js once artworks.json has been fetched and parsed.
    * Safe to call before or after map 'load' fires.
    */
   function addArtworks(artworks) {
+    if (!map) return; // map failed to initialize (e.g. missing token)
     _allArtworks = artworks;
     var geojson = buildGeoJSON(artworks);
     _fullGeojson = geojson;
@@ -1029,6 +1039,7 @@ document.dispatchEvent(new CustomEvent('mapZoomChanged', { detail: { zoom: zoom,
   var _hoverArtworkId = null;
 
   function _updateHighlightSource() {
+    if (!map) return;
     var src = map.getSource('highlight-markers');
     if (!src) return;
     var features = [];
@@ -1071,7 +1082,7 @@ document.dispatchEvent(new CustomEvent('mapZoomChanged', { detail: { zoom: zoom,
    * @param {string[]|null} visibleArtworkIds - IDs of artworks that should be bright (null = all)
    */
   function updateVisibleMarkers(visibleArtworkIds) {
-    if (!map.getSource(SOURCE_ID)) return;
+    if (!map || !map.getSource(SOURCE_ID)) return;
     _lastVisibleSet = visibleArtworkIds ? new Set(visibleArtworkIds) : null;
     _applyMarkerVisibility();
   }
@@ -1090,20 +1101,12 @@ document.dispatchEvent(new CustomEvent('mapZoomChanged', { detail: { zoom: zoom,
     if (_flatMode) {
       _updateFlatSource(visibleSet);
     } else {
-      // Cluster mode: filter source to matched features (correct cluster counts).
+      // Cluster mode: keep only matched features in the source, so cluster
+      // counts are right. The flat layers are hidden in this mode.
       var features = visibleSet
         ? _fullGeojson.features.filter(function (f) { return visibleSet.has(f.properties.artworkId); })
         : _fullGeojson.features;
       map.getSource(SOURCE_ID).setData({ type: 'FeatureCollection', features: features });
-      // At high zoom (individual markers), show unmatched artworks dimmed via flat source.
-      if (visibleSet && map.getSource(FLAT_SOURCE_ID)) {
-        var dimFeatures = _fullGeojson.features.filter(function (f) {
-          return !visibleSet.has(f.properties.artworkId);
-        });
-        map.getSource(FLAT_SOURCE_ID).setData({ type: 'FeatureCollection', features: dimFeatures });
-      } else if (map.getSource(FLAT_SOURCE_ID)) {
-        map.getSource(FLAT_SOURCE_ID).setData({ type: 'FeatureCollection', features: [] });
-      }
     }
   }
 
@@ -1161,7 +1164,7 @@ document.dispatchEvent(new CustomEvent('mapZoomChanged', { detail: { zoom: zoom,
   }
 
   function fitMapToMarkers(artworks) {
-    if (!artworks || artworks.length === 0) return;
+    if (!map || !artworks || artworks.length === 0) return;
     var bounds = new mapboxgl.LngLatBounds();
     artworks.forEach(function (artwork) {
       bounds.extend([artwork.coordinates.lng, artwork.coordinates.lat]);
@@ -1172,17 +1175,6 @@ document.dispatchEvent(new CustomEvent('mapZoomChanged', { detail: { zoom: zoom,
         _initialView = { center: map.getCenter(), zoom: map.getZoom() };
       }
     });
-  }
-
-  function getBounds() {
-    if (!map) return null;
-    var b = map.getBounds();
-    return {
-      south: b.getSouth(),
-      north: b.getNorth(),
-      west: b.getWest(),
-      east: b.getEast()
-    };
   }
 
   // ===== Tour Layer API =====
@@ -1196,8 +1188,14 @@ document.dispatchEvent(new CustomEvent('mapZoomChanged', { detail: { zoom: zoom,
     return { lng: c.lng, lat: c.lat };
   }
 
+  // Last tour data drawn, kept so the tour can be redrawn after a style (theme) swap
+  var _tourRouteData = null;
+  var _tourStopsData = null;
+  var _tourLayersVisible = false;
+
   function setTourRoute(routeGeoJSON) {
     if (!map) return;
+    _tourRouteData = routeGeoJSON;
     var sourceId = 'tour-route';
     var lineLayerId = 'tour-route-line';
     var arrowLayerId = 'tour-route-arrows';
@@ -1279,6 +1277,7 @@ document.dispatchEvent(new CustomEvent('mapZoomChanged', { detail: { zoom: zoom,
 
   function setTourStops(stopsGeoJSON) {
     if (!map) return;
+    _tourStopsData = stopsGeoJSON;
     var sourceId = 'tour-stops';
     var circleLayerId = 'tour-stops-circle';
 
@@ -1428,6 +1427,7 @@ document.dispatchEvent(new CustomEvent('mapZoomChanged', { detail: { zoom: zoom,
 
   function setTourLayersVisible(visible) {
     if (!map) return;
+    _tourLayersVisible = visible;
     var visibility = visible ? 'visible' : 'none';
     tourLayerIds.forEach(function (id) {
       if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', visibility);
@@ -1435,30 +1435,30 @@ document.dispatchEvent(new CustomEvent('mapZoomChanged', { detail: { zoom: zoom,
     tourEndpointMarkers.forEach(function (m) {
       m.getElement().style.display = visible ? '' : 'none';
     });
+    // Start/end markers placed while filling in the form, before a tour exists
+    [_startRef.m, _endRef.m].forEach(function (m) {
+      if (m) m.getElement().style.display = visible ? '' : 'none';
+    });
     dimMarkers(visible);
   }
 
-  /**
-   * Dim non-tour artwork markers so the tour route stands out.
-   */
-  // Data-driven expression: dimmed features → 0, others → 1
+  // Opacity expression: features filtered out (dimmed) → 0, others → 1
   var ICON_OPACITY_EXPR = ['case', ['boolean', ['feature-state', 'dimmed'], false], 0, 1];
 
+  /** Fade all artwork markers so the tour route stands out (dim = true), or restore them. */
   function dimMarkers(dim) {
     if (!map) return;
 
     var opacity = dim ? 0.1 : 1;
-    // When not dimming for tours, restore the data-driven expression
-    // so that filter-based dimming still works via feature-state
+    // When not dimming, restore the expression so filter-based hiding still works
     var iconOpacity = dim ? opacity : ICON_OPACITY_EXPR;
 
-    // Helper to safely set paint properties if layer exists
+    // Set a paint property only if the layer exists
     var safePaint = function(id, prop, val) {
       if (map.getLayer(id)) map.setPaintProperty(id, prop, val);
     };
 
-    // 1. Handle Clustered Layers (pano-*)
-    // Note: pano-markers-circle is a SYMBOL layer, so use icon-opacity
+    // Clustered-mode layers (pano-*). Marker layers are symbol layers, so use icon-opacity.
     safePaint('pano-markers-circle', 'icon-opacity', iconOpacity);
 
     // Highlight layers (separate source, always on top)
@@ -1474,13 +1474,12 @@ document.dispatchEvent(new CustomEvent('mapZoomChanged', { detail: { zoom: zoom,
       safePaint('pano-markers-count', 'text-halo-color', haloColor);
     }
 
-    // Clusters are CIRCLE layers
+    // Cluster bubbles are circle layers
     safePaint('pano-clusters-circle', 'circle-opacity', opacity);
     safePaint('pano-clusters-circle', 'circle-stroke-opacity', opacity);
     safePaint('pano-clusters-count', 'text-opacity', opacity);
 
-    // 2. Handle Flat/Search Layers (flat-*)
-    // These are also SYMBOL layers
+    // Flat-mode layers (flat-*), also symbol layers
     safePaint('flat-markers-circle', 'icon-opacity', iconOpacity);
     safePaint('flat-markers-count', 'text-opacity', opacity);
   }
@@ -1489,6 +1488,7 @@ document.dispatchEvent(new CustomEvent('mapZoomChanged', { detail: { zoom: zoom,
    * Enter picking mode — next click on map calls callback with {lng, lat}.
    */
   function startPicking(callback) {
+    if (!map) return;
     pickingCallback = callback;
     map.getContainer().classList.add('map--picking');
   }
@@ -1500,6 +1500,8 @@ document.dispatchEvent(new CustomEvent('mapZoomChanged', { detail: { zoom: zoom,
 
   function clearTourLayers() {
     if (!map) return;
+    _tourRouteData = null;
+    _tourStopsData = null;
     var layers = ['tour-stops-selected', 'tour-stops-circle', 'tour-route-arrows', 'tour-route-line'];
     var sources = ['tour-stops', 'tour-route'];
 
@@ -1519,7 +1521,7 @@ document.dispatchEvent(new CustomEvent('mapZoomChanged', { detail: { zoom: zoom,
   var _clusteringEnabled = false;
 
   function setClusteringEnabled(enabled) {
-    if (_clusteringEnabled === enabled) return;
+    if (!map || _clusteringEnabled === enabled) return;
     _clusteringEnabled = enabled;
     _setFlatMode(!enabled);
   }
@@ -1541,7 +1543,6 @@ document.dispatchEvent(new CustomEvent('mapZoomChanged', { detail: { zoom: zoom,
     updateVisibleMarkers: updateVisibleMarkers,
     flyTo: flyTo,
     fitMapToMarkers: fitMapToMarkers,
-    getBounds: getBounds,
     getCenter: getCenter,
     setTourRoute: setTourRoute,
     setTourStops: setTourStops,
@@ -1569,10 +1570,10 @@ document.dispatchEvent(new CustomEvent('mapZoomChanged', { detail: { zoom: zoom,
       map.flyTo({ center: savedView.center, zoom: savedView.zoom, duration: 800, padding: { top: 0, bottom: 0, left: 0, right: 0 } });
     },
     zoomToInitialView: function () {
+      if (!map) return;
       var view = _initialView || { center: [-122.335, 47.608], zoom: 12 };
       map.flyTo({ center: view.center, zoom: view.zoom, duration: 800, padding: { top: 0, bottom: 0, left: 0, right: 0 } });
     },
-    setSuppressAnnouncements: function (val) { suppressAnnouncements = val; },
 
     setStyle: function (styleUrl, isDark) {
       if (!map) return;
@@ -1589,6 +1590,19 @@ document.dispatchEvent(new CustomEvent('mapZoomChanged', { detail: { zoom: zoom,
         // Re-apply flat mode if it was active before the style swap
         if (wasFlatMode && !_flatMode) {
           _setFlatMode(true);
+        }
+
+        // The style swap removed the tour's sources and layers: redraw them
+        if (map.getLayer('highlight-ring-layer')) {
+          if (_tourRouteData) setTourRoute(_tourRouteData);
+          if (_tourStopsData) {
+            setTourStops(_tourStopsData);
+            if (_highlightedTourStopId !== null) {
+              map.setFeatureState({ source: 'tour-stops', id: _highlightedTourStopId }, { selected: true });
+            }
+          }
+          // Restores tour layer visibility and marker dimming for the active panel
+          setTourLayersVisible(_tourLayersVisible);
         }
 
         UA.Map.applyMapTheme(isDark);
@@ -1657,6 +1671,8 @@ document.dispatchEvent(new CustomEvent('mapZoomChanged', { detail: { zoom: zoom,
     },
 
     showHoverPopup: function (artworkId) {
+      clearTimeout(hoverTimer);
+      hoverTimer = null;
       var artwork = _allArtworks.find(function(a) { return a.id === artworkId; });
       if (!artwork || !map) return;
       var d = artworkPopupData(artwork);
@@ -1665,9 +1681,12 @@ document.dispatchEvent(new CustomEvent('mapZoomChanged', { detail: { zoom: zoom,
     },
 
     hideHoverPopup: function () {
+      clearTimeout(hoverTimer);
+      hoverTimer = null;
+      _hoveredArtworkId = null;
       if (hoverPopup) {
-        hoverPopup.remove();
-        hoverPopup = null;
+          hoverPopup.remove();
+          hoverPopup = null;
       }
     },
 
