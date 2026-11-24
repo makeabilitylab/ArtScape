@@ -1,0 +1,9 @@
+# macOS
+.DS_Store
+
+# Local Mapbox token files: do not commit
+js/config.js
+js/config.deploy.js
+
+# Artwork photos are not stored in this repository
+crops/

@@ -1,0 +1,799 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Urban Art Discovery & Exploration</title>
+  <meta name="description" content="Discover murals, mosaics, sculptures, and graffiti in your city with an accessible, interactive map.">
+
+  <!-- Mapbox GL JS v3 -->
+  <link href="https://api.mapbox.com/mapbox-gl-js/v3.9.3/mapbox-gl.css" rel="stylesheet">
+  <script src="https://api.mapbox.com/mapbox-gl-js/v3.9.3/mapbox-gl.js"></script>
+
+  <!-- Google Fonts: Figtree -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&display=swap" rel="stylesheet">
+
+  <!-- Application styles -->
+  <link rel="stylesheet" href="css/styles.css">
+
+  <!-- Favicon -->
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎨</text></svg>">
+</head>
+<body>
+  <!-- Skip navigation links -->
+  <a href="#search-input" class="skip-link" data-switch-panel="search" data-focus-target="search-input" aria-label="Search">Skip to search</a>
+  <a href="#panel-tour" class="skip-link" data-switch-panel="tour" aria-label="Tour">Skip to tour</a>
+  <a href="#panel-profile" class="skip-link" data-switch-panel="profile" aria-label="Profile">Skip to profile</a>
+  <a href="#artwork-list" class="skip-link" data-switch-panel="search" data-focus-target="artwork-list" aria-label="Artwork list">Skip to artwork list</a>
+  <a href="#map-controls" class="skip-link" aria-label="Map controls">Skip to map controls</a>
+
+  <!-- ARIA live regions for screen reader announcements -->
+  <div id="sr-announcements" class="sr-only" aria-live="polite" aria-atomic="true" role="status"></div>
+  <div id="sr-alerts" class="sr-only" aria-live="assertive" aria-atomic="true" role="alert"></div>
+
+  <header role="banner">
+    <div class="header-content">
+      <h1>Urban Art Discovery & Exploration</h1>
+      <p class="tagline">Explore murals, mosaics, sculptures, and graffiti in your city</p>
+    </div>
+    <button id="export-log" class="export-log-btn">Export Log</button>
+    <button id="header-settings-btn" class="header-settings-btn" aria-label="Settings" aria-expanded="false" aria-keyshortcuts="Alt+4">
+      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <circle cx="12" cy="12" r="3"/>
+        <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+      </svg>
+    </button>
+  </header>
+
+  <!-- Settings Modal -->
+  <div id="settings-overlay" class="settings-overlay" hidden>
+    <div id="header-settings-popup" class="header-settings-popup" role="dialog" aria-modal="true" aria-label="Settings">
+      <div class="settings-popup__header">
+        <h3 class="settings-popup__title">Settings</h3>
+        <button type="button" class="settings-popup__close" aria-label="Close settings">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M18 6L6 18"/><path d="M6 6l12 12"/>
+          </svg>
+        </button>
+      </div>
+      <div class="settings-grid">
+        <div class="settings-column">
+          <h4 class="settings-column__title">Tour Settings</h4>
+          <div class="profile-setting">
+            <label for="walk-speed-input" class="profile-setting__label">Walking speed (minutes / mi)</label>
+            <input type="text" id="walk-speed-input" class="profile-setting__input" placeholder="Default (20)">
+          </div>
+          <div class="profile-setting">
+            <span class="profile-setting__label">Distance units</span>
+            <div class="profile-setting__toggle-group" role="group" aria-label="Distance units">
+              <button id="unit-mi-btn" class="profile-setting__toggle is-active" aria-pressed="true">miles</button>
+              <button id="unit-km-btn" class="profile-setting__toggle" aria-pressed="false">kilometers</button>
+            </div>
+          </div>
+        </div>
+        <div class="settings-divider" aria-hidden="true"></div>
+        <div class="settings-column">
+          <h4 class="settings-column__title">Appearance</h4>
+          <div class="profile-setting">
+            <span class="profile-setting__label">Theme</span>
+            <div class="profile-setting__toggle-group" role="group" aria-label="Theme">
+              <button id="theme-light-btn" class="profile-setting__toggle is-active" aria-pressed="true">Light</button>
+              <button id="theme-dark-btn" class="profile-setting__toggle" aria-pressed="false">Dark</button>
+            </div>
+          </div>
+          <div class="profile-setting">
+            <span class="profile-setting__label">Map points of interest</span>
+            <div class="profile-setting__toggle-group" role="group" aria-label="Map points of interest">
+              <button id="poi-off-btn" class="profile-setting__toggle is-active" aria-pressed="true">Hidden</button>
+              <button id="poi-on-btn" class="profile-setting__toggle" aria-pressed="false">Visible</button>
+            </div>
+          </div>
+          <div class="profile-setting">
+            <span class="profile-setting__label">Start mode</span>
+            <div class="profile-setting__toggle-group" role="group" aria-label="Start mode">
+              <button id="start-unclustered-btn" class="profile-setting__toggle is-active" aria-pressed="true">Unclustered</button>
+              <button id="start-clustered-btn" class="profile-setting__toggle" aria-pressed="false">Clustered</button>
+            </div>
+          </div>
+          <div class="profile-setting">
+            <span class="profile-setting__label">Show reachability</span>
+            <div class="profile-setting__toggle-group" role="group" aria-label="Show reachability">
+              <button id="reach-off-btn" class="profile-setting__toggle is-active" aria-pressed="true">Off</button>
+              <button id="reach-on-btn" class="profile-setting__toggle" aria-pressed="false">On</button>
+            </div>
+          </div>
+          <div class="profile-setting">
+            <span class="profile-setting__label">Text size</span>
+            <div class="text-size-slider-wrap">
+              <span class="text-size-a text-size-a--small" aria-hidden="true">A</span>
+              <div class="text-size-slider-track">
+                <input type="range" id="text-size-slider" class="text-size-slider"
+                       min="0" max="3" step="1" value="1"
+                       aria-label="Text size" aria-valuetext="Medium">
+                <div class="text-size-ticks" aria-hidden="true">
+                  <span></span><span></span><span></span><span></span>
+                </div>
+              </div>
+              <span class="text-size-a text-size-a--large" aria-hidden="true">A</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <main id="main-content" tabindex="-1">
+    <div class="app-layout">
+
+      <!-- Sidebar: swappable panels -->
+      <aside id="sidebar" class="sidebar" aria-label="Artwork filters and list" tabindex="-1">
+
+        <!-- Mobile toggle button -->
+        <button id="sidebar-toggle"
+                class="sidebar-toggle"
+                aria-expanded="false"
+                aria-controls="sidebar"
+                aria-label="Open artwork panel">
+          <span class="toggle-icon" aria-hidden="true">&#9776;</span>
+          <span class="toggle-text">Artworks</span>
+        </button>
+
+        <!-- Panel: Search & Gallery -->
+        <div id="panel-search" class="sidebar-panel is-active" data-panel="search" role="tabpanel" aria-labelledby="tab-search" tabindex="-1">
+          <div class="sidebar-content" role="region" aria-label="Search">
+
+            <!-- Search -->
+            <div class="search-section" role="search" aria-label="Search artworks">
+              <div class="search-input-wrap">
+                <input type="search"
+                       id="search-input"
+                       class="search-input"
+                       placeholder="Search by description or title..."
+                       autocomplete="off"
+                       tabindex="0">
+                <button type="button" id="search-clear" class="search-clear-btn" aria-label="Clear search" hidden><svg aria-hidden="true" viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
+              </div>
+            </div>
+
+            <!-- Filter Panel -->
+            <section id="filter-section" class="tour-section">
+              <h3 class="tour-section__heading">
+                <button type="button" class="tour-section__heading-btn" aria-expanded="true" aria-controls="filter-section-body">
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/>
+                  </svg>
+                  Filters
+                </button>
+              </h3>
+              <div id="filter-section-body" class="tour-section__body">
+                <fieldset id="filter-panel" class="filter-panel">
+                  <legend class="sr-only">Filters</legend>
+                  <div class="filter-options">
+                    <label class="filter-option">
+                      <input type="checkbox" name="category" value="mural" checked>
+                      <svg class="filter-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <rect x="2" y="2" width="20" height="20" rx="2"/>
+                        <path d="M2 16l5-5 4 4 3-3 8 8"/>
+                      </svg>
+                      <span class="filter-label">Murals</span>
+                      <span class="filter-count filter-count--mural"></span>
+                    </label>
+                    <label class="filter-option">
+                      <input type="checkbox" name="category" value="mosaic" checked>
+                      <svg class="filter-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <rect x="2" y="2" width="9" height="9" rx="1"/>
+                        <rect x="13" y="2" width="9" height="9" rx="1"/>
+                        <rect x="2" y="13" width="9" height="9" rx="1"/>
+                        <rect x="13" y="13" width="9" height="9" rx="1"/>
+                      </svg>
+                      <span class="filter-label">Mosaics</span>
+                      <span class="filter-count filter-count--mosaic"></span>
+                    </label>
+                    <label class="filter-option">
+                      <input type="checkbox" name="category" value="sculpture" checked>
+                      <svg class="filter-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <rect x="8" y="2" width="8" height="8" rx="1" transform="rotate(30 12 6)"/>
+                        <path d="M4 11h16v10H4z"/>
+                        <line x1="2" y1="21" x2="22" y2="21"/>
+                      </svg>
+                      <span class="filter-label">Sculptures</span>
+                      <span class="filter-count filter-count--sculpture"></span>
+                    </label>
+                    <label class="filter-option">
+                      <input type="checkbox" name="category" value="graffiti" checked>
+                      <svg class="filter-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <rect x="2" y="6" width="9" height="16" rx="1"/>
+                        <rect x="5" y="3" width="3" height="3" rx="0.5" fill="none"/>
+                        <line x1="6.5" y1="4.5" x2="21" y2="2"/>
+                        <line x1="6.5" y1="4.5" x2="21" y2="9"/>
+                        <path d="M21 2a8 8 0 0 1 0 7"/>
+                      </svg>
+                      <span class="filter-label">Graffiti</span>
+                      <span class="filter-count filter-count--graffiti"></span>
+                    </label>
+                  </div>
+                  <!-- Neighborhood Filter -->
+                  <div class="neighborhood-filter">
+                    <label class="neighborhood-filter__label" for="neighborhood-filter-select">Neighborhood</label>
+                    <div class="neighborhood-filter__wrap">
+                      <select id="neighborhood-filter-select" class="neighborhood-filter__select" aria-label="Filter by neighborhood">
+                        <option value="">All neighborhoods</option>
+                      </select>
+                      <button type="button" id="neighborhood-clear" class="neighborhood-filter__clear" aria-label="Clear neighborhood filter" hidden>
+                        <svg aria-hidden="true" viewBox="0 0 16 16" width="10" height="10" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg>
+                      </button>
+                    </div>
+                  </div>
+                  <!-- Range Filters -->
+                  <div class="range-filters">
+                    <div class="range-filter">
+                      <label class="range-filter__label">Confidence
+                        <span class="range-filter__values" id="confidence-values">0% – 100%</span>
+                      </label>
+                      <div class="range-slider" data-filter="confidence">
+                        <input type="range" class="range-slider__min" min="0" max="100" value="0" step="5" aria-label="Min confidence">
+                        <input type="range" class="range-slider__max" min="0" max="100" value="100" step="5" aria-label="Max confidence">
+                        <div class="range-slider__track"></div>
+                      </div>
+                      <div class="range-ticks" aria-hidden="true">
+                        <span data-label="0%"></span>
+                        <span data-label="25%"></span>
+                        <span data-label="50%"></span>
+                        <span data-label="75%"></span>
+                        <span data-label="100%"></span>
+                      </div>
+                    </div>
+                    <div class="range-filter">
+                      <label class="range-filter__label">Interestingness
+                        <span class="range-filter__values" id="interestingness-values">1 – 5</span>
+                      </label>
+                      <div class="range-slider" data-filter="interestingness">
+                        <input type="range" class="range-slider__min" min="1" max="5" value="1" step="1" aria-label="Min interestingness">
+                        <input type="range" class="range-slider__max" min="1" max="5" value="5" step="1" aria-label="Max interestingness">
+                        <div class="range-slider__track"></div>
+                      </div>
+                      <div class="range-ticks" aria-hidden="true">
+                        <span data-label="1"></span>
+                        <span data-label="2"></span>
+                        <span data-label="3"></span>
+                        <span data-label="4"></span>
+                        <span data-label="5"></span>
+                      </div>
+                    </div>
+                    <div class="range-filter">
+                      <label class="range-filter__label">Size
+                        <span class="range-filter__values" id="size-values">XS – XL</span>
+                      </label>
+                      <div class="range-slider" data-filter="size">
+                        <input type="range" class="range-slider__min" min="0" max="4" value="0" step="1" aria-label="Min size" aria-valuetext="XS">
+                        <input type="range" class="range-slider__max" min="0" max="4" value="4" step="1" aria-label="Max size" aria-valuetext="XL">
+                        <div class="range-slider__track"></div>
+                      </div>
+                      <div class="range-ticks" aria-hidden="true">
+                        <span data-label="XS"></span>
+                        <span data-label="S"></span>
+                        <span data-label="M"></span>
+                        <span data-label="L"></span>
+                        <span data-label="XL"></span>
+                      </div>
+                    </div>
+                  </div>
+                </fieldset>
+              </div>
+            </section>
+
+            <p id="filter-results-count" aria-live="polite" class="results-count" tabindex="0">
+              Showing all artworks
+            </p>
+
+            <!-- Artwork List -->
+            <div id="artwork-list-section" class="artwork-list-section">
+              <div class="artwork-list-header">
+                <h2 id="artwork-list-heading">Artworks</h2>
+                <div class="sort-controls">
+                  <label for="sort-select" class="sr-only">Sort by</label>
+                  <select id="sort-select" class="sort-select">
+                    <option value="confidence">Confidence</option>
+                    <option value="interestingness">Interestingness</option>
+                    <option value="size">Size</option>
+                    <option value="name">Name</option>
+                  </select>
+                  <button id="sort-dir-btn" class="sort-dir-btn" type="button" aria-label="Sort descending">
+                    <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M8 3v10M4 9l4 4 4-4"/>
+                    </svg>
+                  </button>
+                </div>
+              </div>
+              <div id="artwork-loading" class="artwork-loading" aria-live="polite">
+                <span class="artwork-loading__spinner" aria-hidden="true"></span>
+                <span>Loading artworks…</span>
+              </div>
+              <ul id="artwork-list"
+                  class="artwork-list"
+                  role="listbox"
+                  aria-labelledby="artwork-list-heading"
+                  tabindex="0">
+                <!-- Populated dynamically by app.js -->
+              </ul>
+            </div>
+          </div>
+        </div>
+
+        <!-- Panel: Tour -->
+        <div id="panel-tour" class="sidebar-panel" data-panel="tour" role="tabpanel" aria-labelledby="tab-tour" tabindex="-1">
+          <div class="sidebar-content" role="region" aria-label="Tour">
+
+            <div class="tour-panel-header">
+              <h2 id="tour-panel-title" class="sidebar-panel__title" hidden></h2>
+              <div class="tour-panel-header__actions">
+                <button id="tour-bookmark-btn" class="tour-bookmark-btn" aria-label="Save tour" aria-pressed="false" hidden>
+                  <svg class="tour-bookmark-btn__icon" viewBox="0 0 24 24" width="24" height="24" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/>
+                  </svg>
+                </button>
+                <button id="tour-new-btn" class="tour-new-btn" hidden>New Tour</button>
+              </div>
+            </div>
+
+            <div id="tour-dialog" class="tour-dialog">
+              <form id="tour-form" class="tour-form">
+
+                <!-- Section 1: Explore a Neighborhood -->
+                <section id="neighborhood-explorer" class="tour-section neighborhood-explorer" hidden>
+                  <h3 class="tour-section__heading">
+                    <button type="button" class="tour-section__heading-btn" aria-expanded="true" aria-controls="neighborhood-explorer-body">
+                      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M1 6v16l7-4 8 4 7-4V2l-7 4-8-4-7 4z"/>
+                        <path d="M8 2v16"/>
+                        <path d="M16 6v16"/>
+                      </svg>
+                      Explore a Neighborhood
+                    </button>
+                  </h3>
+                  <div id="neighborhood-explorer-body" class="tour-section__body">
+                    <p class="tour-section__desc">Pick a neighborhood to auto-fill your start location.</p>
+
+                    <!-- List/Map toggle and map view commented out for now -->
+                    <!--
+                    <div class="neighborhood-view-toggle" role="group" aria-label="Neighborhood view">
+                      <button type="button" class="neighborhood-view-toggle__btn is-active"
+                              id="neighborhood-view-list-btn" aria-pressed="true">List</button>
+                      <button type="button" class="neighborhood-view-toggle__btn"
+                              id="neighborhood-view-map-btn" aria-pressed="false">Map</button>
+                    </div>
+                    -->
+
+                    <div id="neighborhood-list-view" class="neighborhood-list-view">
+                      <label for="tour-neighborhood-select" class="sr-only">Select a neighborhood</label>
+                      <select id="tour-neighborhood-select" class="neighborhood-select">
+                        <option value="">Select a neighborhood</option>
+                        <!-- Populated dynamically -->
+                      </select>
+                    </div>
+
+                    <!--
+                    <div id="neighborhood-map-view" class="neighborhood-map-view" hidden>
+                      <div id="neighborhood-mini-map" class="neighborhood-mini-map"
+                           role="img" aria-label="Neighborhood map"></div>
+                    </div>
+                    -->
+                  </div>
+                </section>
+
+                <!-- Section 2: Location -->
+                <section class="tour-section">
+                  <h3 class="tour-section__heading">
+                    <button type="button" class="tour-section__heading-btn" aria-expanded="true" aria-controls="tour-location-body">
+                      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/>
+                        <circle cx="12" cy="10" r="3"/>
+                      </svg>
+                      Location
+                    </button>
+                  </h3>
+                  <div id="tour-location-body" class="tour-section__body">
+                    <p class="tour-section__desc">Leave end empty for a round-trip loop back to start.</p>
+
+                  <div class="tour-location-grid">
+                    <label for="tour-start-input" class="tour-form__label tour-location-grid__label">Start</label>
+                    <div class="tour-form__location">
+                      <div class="tour-form__search-wrapper">
+                        <input type="text"
+                               id="tour-start-input"
+                               class="tour-form__search-input"
+                               placeholder="Search or pick on map..."
+                               autocomplete="off"
+                               role="combobox"
+                               aria-expanded="false"
+                               aria-autocomplete="list"
+                               aria-controls="tour-start-results"
+                               aria-activedescendant=""
+                               aria-describedby="tour-start-help">
+                        <ul id="tour-start-results" class="tour-form__suggestions" role="listbox" aria-label="Start location suggestions" hidden></ul>
+                        <button type="button" id="tour-start-clear" class="tour-form__clear-btn" aria-label="Reset to map center" hidden><svg aria-hidden="true" viewBox="0 0 16 16" width="10" height="10" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
+                        <span id="tour-start-help" class="sr-only">Type an address or place name, then select from suggestions</span>
+                      </div>
+                      <button type="button" id="tour-start-pick" class="tour-form__pick-btn" aria-label="Pick start location on map" title="Pick on map">
+                        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                          <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/>
+                          <circle cx="12" cy="10" r="3"/>
+                        </svg>
+                      </button>
+                    </div>
+
+                    <label for="tour-end-input" class="tour-form__label tour-location-grid__label">End</label>
+                    <div class="tour-form__location">
+                      <div class="tour-form__search-wrapper">
+                        <input type="text"
+                               id="tour-end-input"
+                               class="tour-form__search-input"
+                               placeholder="Search or pick on map..."
+                               autocomplete="off"
+                               role="combobox"
+                               aria-expanded="false"
+                               aria-autocomplete="list"
+                               aria-controls="tour-end-results"
+                               aria-activedescendant=""
+                               aria-describedby="tour-end-help">
+                        <ul id="tour-end-results" class="tour-form__suggestions" role="listbox" aria-label="End location suggestions" hidden></ul>
+                        <button type="button" id="tour-end-clear" class="tour-form__clear-btn" aria-label="Reset to last artwork" hidden><svg aria-hidden="true" viewBox="0 0 16 16" width="10" height="10" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
+                        <span id="tour-end-help" class="sr-only">Type an address or place name, then select from suggestions</span>
+                      </div>
+                      <button type="button" id="tour-end-pick" class="tour-form__pick-btn" aria-label="Pick end location on map" title="Pick on map">
+                        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                          <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/>
+                          <circle cx="12" cy="10" r="3"/>
+                        </svg>
+                      </button>
+                    </div>
+                  </div>
+                  </div>
+                </section>
+
+                <!-- Section 3: Route Preferences -->
+                <section class="tour-section">
+                  <h3 class="tour-section__heading">
+                    <button type="button" class="tour-section__heading-btn" aria-expanded="true" aria-controls="tour-preferences-body">
+                      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <circle cx="12" cy="12" r="3"/>
+                        <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+                      </svg>
+                      Route Preferences
+                    </button>
+                  </h3>
+
+                  <div id="tour-preferences-body" class="tour-section__body">
+
+                  <div class="tour-form__field">
+                    <span id="distance-duration-label" class="tour-form__label">Maximum distance or duration <span class="hint-paren">(set one, not both)</span></span>
+                    <span id="distance-duration-hint" class="sr-only">Fill in one of the two fields, not both. Distance is in miles (0.1 to 10). Duration is in minutes (5 to 180).</span>
+                    <div class="tour-form__or-row" role="group" aria-labelledby="distance-duration-label" aria-describedby="distance-duration-hint">
+                      <div class="tour-form__or-input">
+                          <label for="tour-distance" class="sr-only">Distance (miles, 0.1 to 10)</label>
+                          <input type="text" inputmode="decimal" id="tour-distance" class="tour-form__input"
+                                 placeholder="e.g., 1.5">
+                          <span class="tour-form__unit" aria-hidden="true">miles</span>
+                        </div>
+                        <span class="tour-form__or-divider" aria-hidden="true">or</span>
+                        <div class="tour-form__or-input">
+                          <label for="tour-duration" class="sr-only">Duration (minutes, 5 to 180)</label>
+                          <input type="text" inputmode="numeric" id="tour-duration" class="tour-form__input"
+                                 placeholder="e.g., 30">
+                          <span class="tour-form__unit" aria-hidden="true">minutes</span>
+                        </div>
+                    </div>
+                  </div>
+
+                  <fieldset class="tour-form__categories">
+                    <legend class="tour-form__label">Categories <span class="hint-paren">(select at least one)</span></legend>
+                    <div class="tour-form__checkboxes">
+                      <label class="filter-option">
+                        <input type="checkbox" name="tour-category" value="mural">
+                        <svg class="filter-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                          <rect x="2" y="2" width="20" height="20" rx="2"/>
+                          <path d="M2 16l5-5 4 4 3-3 8 8"/>
+                        </svg>
+                        <span>Murals</span>
+                      </label>
+                      <label class="filter-option">
+                        <input type="checkbox" name="tour-category" value="mosaic">
+                        <svg class="filter-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                          <rect x="2" y="2" width="9" height="9" rx="1"/>
+                          <rect x="13" y="2" width="9" height="9" rx="1"/>
+                          <rect x="2" y="13" width="9" height="9" rx="1"/>
+                          <rect x="13" y="13" width="9" height="9" rx="1"/>
+                        </svg>
+                        <span>Mosaics</span>
+                      </label>
+                      <label class="filter-option">
+                        <input type="checkbox" name="tour-category" value="sculpture">
+                        <svg class="filter-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                          <rect x="8" y="2" width="8" height="8" rx="1" transform="rotate(30 12 6)"/>
+                          <path d="M4 11h16v10H4z"/>
+                          <line x1="2" y1="21" x2="22" y2="21"/>
+                        </svg>
+                        <span>Sculptures</span>
+                      </label>
+                      <label class="filter-option">
+                        <input type="checkbox" name="tour-category" value="graffiti">
+                        <svg class="filter-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                          <rect x="2" y="6" width="9" height="16" rx="1"/>
+                          <rect x="5" y="3" width="3" height="3" rx="0.5" fill="none"/>
+                          <line x1="6.5" y1="4.5" x2="21" y2="2"/>
+                          <line x1="6.5" y1="4.5" x2="21" y2="9"/>
+                          <path d="M21 2a8 8 0 0 1 0 7"/>
+                        </svg>
+                        <span>Graffiti</span>
+                      </label>
+                    </div>
+                  </fieldset>
+
+                  <div class="tour-form__secondary-row">
+                    <div class="tour-form__field">
+                      <label for="tour-stops" class="tour-form__label">Number of stops <span class="hint-paren">(optional)</span></label>
+                      <div class="tour-form__or-input">
+                        <input type="text" inputmode="numeric" id="tour-stops" class="tour-form__input"
+                               placeholder="at most 10">
+                        <span class="tour-form__unit" aria-hidden="true">stops</span>
+                      </div>
+                    </div>
+                    <div class="tour-form__field">
+                      <label for="tour-theme" class="tour-form__label">Theme / keyword <span class="hint-paren">(optional)</span></label>
+                      <input type="text"
+                             id="tour-theme"
+                             class="tour-form__input"
+                             placeholder="e.g., colorful, abstract"
+                             autocomplete="off">
+                    </div>
+                  </div>
+
+                  </div>
+                </section>
+
+                <p id="tour-error" class="tour-error" role="alert" hidden></p>
+
+                <button type="submit" id="tour-generate-btn" class="btn-primary tour-generate-btn">
+                  Generate Tour
+                </button>
+              </form>
+            </div>
+
+            <!-- Tour Results -->
+            <div id="tour-results" class="tour-results" hidden>
+              <p id="tour-summary" class="tour-results__summary" aria-live="polite"></p>
+              <ol id="tour-itinerary"
+                  class="tour-itinerary"
+                  role="list"
+                  aria-label="Tour stops">
+              </ol>
+              <div id="tour-results-actions" class="tour-results__actions">
+              <button id="tour-save-btn" class="btn-primary tour-save-btn">Save Tour</button>
+              <button id="tour-clear-btn" class="tour-clear-btn">Clear Tour</button>
+            </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Panel: Profile -->
+        <div id="panel-profile" class="sidebar-panel" data-panel="profile" role="tabpanel" aria-labelledby="tab-profile" tabindex="-1">
+          <div class="sidebar-content" role="region" aria-label="Profile">
+
+            <!-- Saved Artworks -->
+            <div class="profile-section">
+              <div class="profile-section__header">
+                <h3 class="profile-section__title" tabindex="0">
+                  <svg class="profile-section__icon" viewBox="0 0 24 24" width="18" height="18" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/>
+                  </svg>
+                  Liked Artworks
+                </h3>
+                <div class="profile-view-toggle" role="group" aria-label="Liked artworks view">
+                  <button id="liked-view-list" class="profile-view-toggle__btn is-active" aria-label="List view" aria-pressed="true">
+                    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/>
+                      <line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/>
+                    </svg>
+                  </button>
+                  <button id="liked-view-grid" class="profile-view-toggle__btn" aria-label="Grid view" aria-pressed="false">
+                    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/>
+                      <rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/>
+                    </svg>
+                  </button>
+                </div>
+              </div>
+              <p id="profile-liked-empty" class="profile-empty" aria-live="polite">
+                No liked artworks yet. Use the heart button on artwork details to save favorites.
+              </p>
+              <ul id="profile-liked-list" class="profile-list" role="list" tabindex="0" aria-label="Liked artworks"></ul>
+            </div>
+
+            <!-- Saved Tours -->
+            <div class="profile-section">
+              <div class="profile-section__header">
+                <h3 class="profile-section__title" tabindex="0">
+                  <svg class="profile-section__icon" viewBox="0 0 24 24" width="18" height="18" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/>
+                  </svg>
+                  Saved Tours
+                </h3>
+                <div class="profile-view-toggle" role="group" aria-label="Saved tours view">
+                  <button id="tours-view-list" class="profile-view-toggle__btn is-active" aria-label="List view" aria-pressed="true">
+                    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/>
+                      <line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/>
+                    </svg>
+                  </button>
+                  <button id="tours-view-grid" class="profile-view-toggle__btn" aria-label="Grid view" aria-pressed="false">
+                    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/>
+                      <rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/>
+                    </svg>
+                  </button>
+                </div>
+              </div>
+              <p id="profile-tours-empty" class="profile-empty" aria-live="polite">
+                No saved tours yet. Generate a tour and click "Save Tour" to keep it.
+              </p>
+              <ul id="profile-tours-list" class="profile-list" role="list" tabindex="0" aria-label="Saved tours"></ul>
+            </div>
+
+          </div>
+        </div>
+
+        <!-- Sidebar Navigation (bottom) -->
+        <div id="sidebar-nav" class="sidebar-nav" role="tablist" aria-label="Main navigation" tabindex="-1">
+          <button id="tab-search" class="sidebar-nav__btn is-active" role="tab" data-panel="search" aria-label="Search" aria-selected="true" aria-controls="panel-search" tabindex="0" aria-keyshortcuts="Alt+1">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="11" cy="11" r="8"/>
+              <line x1="21" y1="21" x2="16.65" y2="16.65"/>
+            </svg>
+            <span class="sidebar-nav__label">Search</span>
+          </button>
+          <button id="tab-tour" class="sidebar-nav__btn" role="tab" data-panel="tour" aria-label="Tour" aria-selected="false" aria-controls="panel-tour" tabindex="-1" aria-keyshortcuts="Alt+2">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M2 3 L12 3 C20 3 20 13 12 13 L10 13 C2 13 2 23 10 23 L16 23"/>
+              <circle cx="17" cy="21" r="3" fill="currentColor" stroke="none"/>
+              <circle cx="17" cy="21" r="1" class="tour-icon-hole" stroke="none"/>
+            </svg>
+            <span class="sidebar-nav__label">Tour</span>
+          </button>
+          <button id="tab-profile" class="sidebar-nav__btn" role="tab" data-panel="profile" aria-label="Profile" aria-selected="false" aria-controls="panel-profile" tabindex="-1" aria-keyshortcuts="Alt+3">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/>
+              <circle cx="12" cy="7" r="4"/>
+            </svg>
+            <span class="sidebar-nav__label">Profile</span>
+          </button>
+        </div>
+
+      </aside>
+
+      <!-- Map Container -->
+      <div id="map-container" class="map-container" role="region" aria-label="Map">
+        <div id="map" class="map" role="application" aria-label="Map showing artwork locations. Use the sidebar to browse and filter art."></div>
+
+        <div id="map-controls" class="map-controls map-controls--top-left" tabindex="-1">
+          <button id="show-all-btn" class="map-control-btn" aria-label="Show all artworks" title="Show all artworks" disabled>
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/>
+              <line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/>
+            </svg>
+            <span>Show All</span>
+          </button>
+          <button id="cluster-toggle" class="map-control-btn" aria-pressed="false" aria-label="Toggle clustering" title="Toggle clustering">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="5" cy="6" r="2"/><circle cx="19" cy="6" r="2"/><circle cx="12" cy="6" r="2"/>
+              <circle cx="12" cy="18" r="2"/>
+              <line x1="5" y1="8" x2="11" y2="16"/><line x1="19" y1="8" x2="13" y2="16"/><line x1="12" y1="8" x2="12" y2="16"/>
+            </svg>
+            <span>Cluster</span>
+          </button>
+          <button id="spotlight-btn" class="map-control-btn" aria-pressed="false" aria-label="Spotlight top artworks" title="Spotlight top artworks">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>
+            </svg>
+            <span>Spotlight</span>
+          </button>
+          <button id="spotlight-refresh" class="map-control-btn" aria-label="New spotlight selection" title="New selection" disabled>
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 .49-4.5"/>
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      <!-- Artwork Detail Panel -->
+      <div id="detail-panel"
+           class="detail-panel"
+           role="dialog"
+           aria-modal="true"
+           aria-roledescription="artwork details"
+           aria-labelledby="detail-title"
+           hidden>
+        <div id="detail-drag-handle" class="detail-drag-handle" aria-hidden="true"></div>
+        <div class="detail-header-area">
+          <button id="detail-close"
+                  class="detail-close"
+                  aria-label="Close artwork details">
+            <svg aria-hidden="true" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg>
+          </button>
+          <h2 id="detail-title" class="detail-title" tabindex="-1"></h2>
+        </div>
+        <div class="detail-panel-content">
+          <div class="detail-image-wrap">
+            <img id="detail-image" class="detail-image" src="" alt="" hidden>
+            <button id="detail-image-zoom" class="detail-zoom-btn" aria-label="View full size image">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/>
+                <line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/>
+              </svg>
+            </button>
+            <div id="detail-image-spinner" class="detail-image-spinner" hidden></div>
+            <p id="detail-timestamp" class="detail-timestamp"></p>
+          </div>
+          <div class="detail-meta">
+            <span id="detail-category" class="detail-category">
+              <span class="detail-category-text"></span>
+            </span>
+            <span id="detail-confidence" class="detail-confidence" aria-hidden="true"></span>
+            <span id="detail-confidence-sr" class="sr-only"></span>
+          </div>
+          <p id="detail-description" class="detail-description"></p>
+          <div class="detail-neighborhood-row">
+            <p id="detail-neighborhood" class="detail-neighborhood"></p>
+            <!-- Like / Favorite -->
+            <button id="like-btn" class="like-btn" aria-label="Favorite this artwork" aria-pressed="false">
+              <svg class="like-btn__icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/>
+              </svg>
+              <span class="like-btn__text">Favorite</span>
+            </button>
+          </div>
+          <!-- Feedback -->
+          <div id="detail-feedback" class="detail-feedback">
+            <div class="feedback-row">
+              <h3 class="feedback-heading">Is this detection correct?</h3>
+              <div class="feedback-buttons">
+                <button id="feedback-up" class="feedback-btn" aria-label="Thumbs up - correct detection" aria-pressed="false" data-vote="up">
+                  <span aria-hidden="true">&#128077;</span> Yes
+                </button>
+                <button id="feedback-down" class="feedback-btn" aria-label="Thumbs down - incorrect detection" aria-pressed="false" data-vote="down">
+                  <span aria-hidden="true">&#128078;</span> No
+                </button>
+              </div>
+            </div>
+            <div id="feedback-comment-section" class="feedback-comment-section">
+              <label for="feedback-comment" class="feedback-comment-label">Additional comments <span class="hint-paren">(optional)</span></label>
+              <textarea id="feedback-comment" class="feedback-comment" rows="1" placeholder="e.g., wrong category, not actually art, duplicate..."></textarea>
+              <button id="feedback-submit" class="btn-primary feedback-submit">Submit Feedback</button>
+            </div>
+            <p id="feedback-thanks" class="feedback-thanks" aria-live="polite" hidden>Thank you for your feedback!</p>
+            <!-- Submitted feedback thread -->
+            <ul id="feedback-thread" class="feedback-thread" aria-label="Submitted feedback" hidden></ul>
+          </div>
+
+        </div>
+      </div>
+
+    </div>
+
+    <div id="image-lightbox" class="lightbox" role="dialog" aria-modal="true" aria-label="Full size image" hidden>
+      <button class="lightbox__close" aria-label="Close full size image"><svg aria-hidden="true" viewBox="0 0 16 16" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
+      <img class="lightbox__img" alt="Artwork image">
+    </div>
+  </main>
+
+  <!-- Application scripts (order matters) -->
+  <script src="js/logger.js"></script>
+  <script src="js/accessibility.js"></script>
+  <script src="js/map.js"></script>
+  <script src="js/filters.js"></script>
+  <script src="js/tour.js"></script>
+  <script src="js/app.js"></script>
+  <div class="toast-container" id="toast-container" aria-hidden="true"></div>
+</body>
+</html>
