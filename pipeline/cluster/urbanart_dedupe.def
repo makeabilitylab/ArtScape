@@ -1,0 +1,45 @@
+Bootstrap: docker
+From: pytorch/pytorch:2.7.1-cuda11.8-cudnn9-runtime
+
+%files
+    ../requirements.txt /opt/requirements.txt
+
+%post
+    apt -y update
+    apt -y install curl
+    apt -y install git
+    apt -y install nvidia-cuda-toolkit
+    apt -y install gcc
+    apt -y install g++
+
+    pip install --no-cache-dir --upgrade pip wheel setuptools
+
+
+    pip install seaborn
+    pip install scikit-learn
+    pip install transformers
+
+    pip install -q -U google-genai
+
+    pip install streetlevel
+    pip install opencv-python
+    pip install python-dotenv
+    
+    pip install minisom
+
+    pip install osmnx
+    
+    pip install Flask
+    pip install flask-cors
+
+    pip install --no-cache-dir -r /opt/requirements.txt
+
+    pip install --upgrade pydantic
+
+    pip install pillow numpy tqdm
+    
+    pip install kornia 
+    
+    git clone https://github.com/cvg/LightGlue.git
+    cd LightGlue
+    python -m pip install -e .

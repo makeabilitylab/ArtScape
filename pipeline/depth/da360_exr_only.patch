@@ -1,0 +1,74 @@
+diff --git a/test.py b/test.py
+index 72aaa59..befa093 100644
+--- a/test.py
++++ b/test.py
+@@ -1,6 +1,6 @@
+ from __future__ import absolute_import, division, print_function
+ import os
+-os.environ["OPENCV_IO_ENABLE_OPENEXR"]="1"
++os.environ["OPENCV_IO_ENABLE_OPENEXR"] = "1"
+ from glob import glob
+ import argparse
+ import tqdm
+@@ -16,13 +16,12 @@ from datasets import Real
+ from saver import Saver
+ 
+ parser = argparse.ArgumentParser(description="Test Depth Anything in 360°")
+-
+ parser.add_argument("--path", default="./data/images", type=str, help="path to test on.")
+-
+ parser.add_argument("--model_path", type=str, help="path of model to load")
++parser.add_argument("--output", type=str, default=None, help="output directory (defaults to <model_path>/results)")
+ parser.add_argument("--net", type=str, default=None, help="model to use")
+ parser.add_argument('--model_name', type=str, default='DA360')
+-
++parser.add_argument('--exr_only', action='store_true', help="only save EXR depth maps, skip JPGs and PLY files")
+ args = parser.parse_args()
+ 
+ 
+@@ -49,8 +48,7 @@ def main():
+     
+     # model
+     Net = getattr(networks, model_dict['net'])
+-    model = Net(model_dict['height'], model_dict['width'], dinov2_encoder = model_dict['dinov2_encoder'])
+-    
++    model = Net(model_dict['height'], model_dict['width'], dinov2_encoder=model_dict['dinov2_encoder'])
+     model.to(device)
+     model_state_dict = model.state_dict()
+     model.load_state_dict({k: v for k, v in model_dict.items() if k in model_state_dict}, strict=False)
+@@ -68,7 +66,12 @@ def main():
+     pbar = tqdm.tqdm(data_loader)
+     pbar.set_description("Testing")
+ 
+-    saver = Saver(os.path.join(args.model_path[:-4], "results"))
++    output_dir = args.output if args.output else args.model_path[:-4]
++
++    if not args.exr_only:
++        saver = Saver(output_dir)
++
++    os.makedirs(output_dir, exist_ok=True)
+ 
+     for idx, inputs in enumerate(pbar):
+         equi_inputs = inputs["normalized_rgb"].to(device)
+@@ -77,13 +80,16 @@ def main():
+             outputs = model(equi_inputs)
+             end = time.time()
+         pred_disp = outputs["pred_disp"].detach().cpu()
+-
+-        pred_depth = 1/pred_disp
+-        pred_depth = pred_depth/pred_depth.min()
+-
++        pred_depth = 1 / pred_disp
++        pred_depth = pred_depth / pred_depth.min()
+         name = os.path.basename(rgb_list[idx])[:-4]
+ 
+-        saver.save_pred_samples(inputs["rgb"], pred_depth, name, args.model_name)
++        if args.exr_only:
++            depth_np = pred_depth.numpy()[0, 0]
++            exr_path = os.path.join(output_dir, f"{name}_depth_pred_{args.model_name}.exr")
++            cv2.imwrite(exr_path, depth_np)
++        else:
++            saver.save_pred_samples(inputs["rgb"], pred_depth, name, args.model_name)
+ 
+ 
+ if __name__ == "__main__":

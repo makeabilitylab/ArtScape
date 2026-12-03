@@ -1,0 +1,9 @@
+# Deduplication (GPU recommended). DINOv3 needs a transformers release that includes it.
+torch
+transformers
+kornia
+lightglue @ git+https://github.com/cvg/LightGlue.git
+numpy
+Pillow
+tqdm
+python-dotenv

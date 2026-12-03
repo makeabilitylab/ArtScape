@@ -1,0 +1,35 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+env/
+
+# Secrets
+.env
+*key*.json
+
+# Data, outputs and large artifacts
+data/
+results/
+output/
+crops/
+*.exr
+*.jpg
+*.jpeg
+*.png
+*.parquet
+*.sif
+cluster/outputs/
+deduplication/output/
+
+# Run state files written next to results
+*.claims
+*.lock
+*.tmp
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/

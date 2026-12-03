@@ -1,0 +1,3 @@
+[submodule "pipeline/SVIProcessor"]
+	path = pipeline/SVIProcessor
+	url = https://github.com/jared-hwang/SVIProcessor.git
