@@ -716,7 +716,9 @@ window.UrbanArt = window.UrbanArt || {};
       var style = getComputedStyle(document.documentElement);
       var panelWidth = parseInt(style.getPropertyValue('--detail-panel-width'), 10) || 480;
       var panelRight = parseInt(getComputedStyle(elements.detailPanel).right, 10) || 100;
-      var padding = { top: 0, bottom: 0, left: 0, right: panelWidth + panelRight };
+      // The panel is drawn at --ui-zoom scale, so it covers less of the map
+      var uiZoom = parseFloat(style.getPropertyValue('--ui-zoom')) || 1;
+      var padding = { top: 0, bottom: 0, left: 0, right: Math.round((panelWidth + panelRight) * uiZoom) };
       if (window.matchMedia(MOBILE_QUERY).matches) {
         // On phones the panel is a bottom sheet: keep the marker above it
         var sheetHeight = Math.min(
@@ -1636,8 +1638,11 @@ window.UrbanArt = window.UrbanArt || {};
 
       function onMouseMove(e) {
         didDrag = true;
-        var dx = startDragX + (e.clientX - startMouseX);
-        var dy = startDragY + (e.clientY - startMouseY);
+        // Mouse distances are in screen pixels; the panel's offset is in its own
+        // --ui-zoom-scaled pixels, so convert or the panel lags the cursor
+        var uiZoom = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--ui-zoom')) || 1;
+        var dx = startDragX + (e.clientX - startMouseX) / uiZoom;
+        var dy = startDragY + (e.clientY - startMouseY) / uiZoom;
         applyDragOffset(dx, dy);
       }
 

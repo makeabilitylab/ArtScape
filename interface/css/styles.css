@@ -303,6 +303,27 @@ body.dark-mode .detail-panel-content {
   }
 }
 
+/* ===== Interface Scale =====
+   Draws the interface at 80% of its designed size, the same as browser zoom at
+   80%. To change it, edit --ui-zoom (1 = original size). It is applied to the
+   panels and controls but not to the map itself, which Mapbox must draw
+   unscaled for clicks to land in the right place. Phones stay at full size
+   (see the mobile breakpoint). */
+:root {
+  --ui-zoom: 0.8;
+}
+
+.header-content,
+.header-settings-btn,
+.header-settings-popup,
+.sidebar,
+.map-controls,
+.detail-panel,
+.toast-container,
+.mapboxgl-popup-content {
+  zoom: var(--ui-zoom);
+}
+
 /* ===== Reset ===== */
 /* The hidden attribute must win over any display rule set on a class.
    The detail panel is excluded: it stays rendered while hidden so it can slide in. */
@@ -386,6 +407,9 @@ header {
   display: flex;
   align-items: center;
   padding: var(--space-xs) var(--space-lg);
+  /* Same gap to the right of the settings button (34px, drawn at --ui-zoom)
+     as above and below it */
+  padding-right: calc((var(--header-height) - 34px * var(--ui-zoom)) / 2);
   background: var(--color-bg-primary);
   border-bottom: var(--divider-thickness) solid var(--color-border);
   z-index: 100;
@@ -3229,6 +3253,10 @@ body.dark-mode .map-control-btn.is-active {
 }
 
 @media (max-width: 768px) {
+  :root {
+    --ui-zoom: 1;
+  }
+
   .header-content {
     flex-direction: column;
     gap: 0;
