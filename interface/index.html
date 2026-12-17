@@ -6,6 +6,20 @@
   <title>ArtScape</title>
   <meta name="description" content="Discover murals, mosaics, sculptures, and graffiti in Seattle.">
 
+  <!-- Google Analytics (only enabled on the live site to exclude local dev traffic) -->
+  <script>
+    window.dataLayer = window.dataLayer || [];
+    function gtag(){dataLayer.push(arguments);}
+    if (window.location.hostname === 'makeabilitylab.cs.washington.edu') {
+      window.GA_ENABLED = true;
+      gtag('js', new Date());
+      var gtmScript = document.createElement('script');
+      gtmScript.async = true;
+      gtmScript.src = 'https://www.googletagmanager.com/gtm.js?id=GTM-MKB6PCNM';
+      document.head.appendChild(gtmScript);
+    }
+  </script>
+
   <!-- Mapbox GL JS v3 -->
   <link href="https://api.mapbox.com/mapbox-gl-js/v3.9.3/mapbox-gl.css" rel="stylesheet">
   <script src="https://api.mapbox.com/mapbox-gl-js/v3.9.3/mapbox-gl.js"></script>

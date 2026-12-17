@@ -38,6 +38,60 @@ window.UrbanArt = window.UrbanArt || {};
     });
   }
 
+  // Events excluded from Google Analytics:
+  // - session_start: reserved GA4 automatic event
+  // - app_init: redundant with automatic page_view
+  // - map_move, map_zoom: fire continuously during panning/zooming
+  var GA_SKIP_ACTIONS = {
+    session_start: true,
+    app_init: true,
+    map_move: true,
+    map_zoom: true
+  };
+
+  function toSnakeCase(key) {
+    return String(key).replace(/([A-Z])/g, '_$1').toLowerCase();
+  }
+
+  function sanitizeGAParams(action, data) {
+    var params = {};
+    if (!data || typeof data !== 'object') return params;
+
+    Object.keys(data).forEach(function (key) {
+      var val = data[key];
+      if (val === null || val === undefined) return;
+
+      // Avoid sending free-text feedback comments to GA (PII & length limits)
+      if (action === 'feedback_submit' && key === 'comment') {
+        params.has_comment = val ? 'true' : 'false';
+        return;
+      }
+
+      var paramKey = toSnakeCase(key).slice(0, 40);
+      if (Array.isArray(val)) {
+        params[paramKey] = val.join(',').slice(0, 100);
+      } else if (typeof val === 'number') {
+        if (isFinite(val)) params[paramKey] = val;
+      } else if (typeof val === 'boolean') {
+        params[paramKey] = val ? 'true' : 'false';
+      } else if (typeof val === 'string') {
+        params[paramKey] = val.slice(0, 100);
+      }
+    });
+
+    return params;
+  }
+
+  function sendToGA(action, data) {
+    if (!window.GA_ENABLED || typeof window.gtag !== 'function') return;
+    if (GA_SKIP_ACTIONS[action]) return;
+    try {
+      window.gtag('event', action, sanitizeGAParams(action, data));
+    } catch (e) {
+      // Analytics errors must never break the app
+    }
+  }
+
   function log(action, data) {
     var entry = {
       sessionId: sessionId,
@@ -47,6 +101,7 @@ window.UrbanArt = window.UrbanArt || {};
     };
     logs.push(entry);
     flush();
+    sendToGA(action, data);
   }
 
   function flush() {
